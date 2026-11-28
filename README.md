@@ -1,5 +1,6 @@
-# BRILink Smart Agent — PWA v0.2.6
+# BRILink Smart Agent — PWA v0.2.7
 
-Pembaruan v0.2.6:
-- Memperbesar seluruh ukuran huruf & tata letak tampilan HP (lebar <= 900px) ke skala ekstra besar (`15px–24px`), mengubah kolom bersebelahan menjadi 1 kolom penuh di HP, serta memperbesar grid checklist menjadi 5 kolom agar nomor kotak dan teks sangat mudah dibaca dan ditekan.
-- Menyertakan `PANDUAN_PEMBELI.md` lengkap di dalam paket ZIP.
+Pembaruan v0.2.7:
+- **Checklist Terkunci Permanen Hingga Penuh (30 Transaksi)**: Tanda checklist yang sudah dicentang tidak bisa dihapus/dibatalkan sampai target transaksi kartu penuh (30/30). Tombol **Reset siklus baru** otomatis muncul hanya ketika target penuh tercapai.
+- **Sinkronisasi Otomatis Nasabah & Checklist Saat Transaksi**: Memilih nasabah di form transaksi maupun di daftar kartu tersimpan langsung memuat kartu dan riwayat checklist sebelumnya; menyimpan transaksi juga otomatis menandai & mengunci kotak checklist berikutnya untuk nasabah tersebut.
+- Tetap mempertahankan font besar layar HP dari `v0.2.6` dan panduan pembeli (`PANDUAN_PEMBELI.md`).
