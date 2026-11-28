@@ -11,11 +11,10 @@ Tautan Aplikasi: https://alimafudfe-ship-it.github.io/BRILINK_SMART_AGENT/
 ## 2. Cara Pemakaian Fitur Utama
 - **Pilihan Warna Halaman Kerja**: Gunakan tombol pilihan warna (**Biru**, **Mint**, **Krem**, **Ungu**, **Abu**) pada bilah navigasi untuk mengubah warna latar halaman, seluruh kotak panel kerja, kolom isian, kartu nasabah, dan header secara menyeluruh (tersimpan otomatis di perangkat).
 - **Atur Tarif Komisi**: Buka bagian **Komisi**, isi nominal komisi per jenis transaksi (Transfer, Tarik tunai, Setor tunai, Pembayaran tagihan, Pembelian pulsa / token, Top up e-wallet, Lainnya), lalu klik **Simpan tarif komisi**.
-- **Buat & Simpan Kartu Nasabah**: Isi data toko/agen serta data nasabah (disusun ringkas 2–3 kolom per baris agar tidak perlu banyak scroll di HP), pilih jumlah kotak (`10`, `20`, atau `30`) dan desain kartu, lalu klik **Simpan kartu**.
-- **Checklist Transaksi Nasabah (Terkunci Permanen hingga 30 Transaksi)**:
+- **Buat & Simpan Kartu Nasabah**: Isi data toko/agen serta data nasabah, pilih jumlah kotak (`10`, `20`, atau `30`) dan desain kartu, lalu klik **Simpan kartu**.
+- **Checklist Transaksi Nasabah (Otomatis 1x Transaksi = 1 Kotak & Terkunci hingga 30 Transaksi)**:
   - Setiap nasabah memiliki riwayat checklist tersendiri. Begitu nasabah dipilih (lewat dropdown nasabah di form transaksi atau tombol **Buka & Transaksi** di daftar kartu tersimpan), kartu dan checklist transaksi sebelumnya langsung tampil otomatis.
-  - Kotak yang sudah dicentang **tidak dapat dihapus atau dibatalkan** sampai penuh mencapai **30 transaksi** (atau target kotak kartu).
-  - Saat mencatat transaksi baru pada nasabah tersebut, kotak checklist berikutnya akan otomatis ditandai dan dikunci.
+  - Kotak checklist **tidak bisa diklik manual** (agar tidak terjadi kelebihan centang atau salah pencet). Setiap kali agen menyimpan **1x transaksi** untuk nasabah tersebut, sistem otomatis menandai dan mengunci **1 kotak checklist** secara berurutan (1 transaksi = 1 kotak, 2 transaksi = 2 kotak, dst. hingga 30 transaksi).
   - Setelah penuh 30/30 transaksi, tombol **Reset siklus baru** akan muncul pada kartu bila agen ingin memulai putaran checklist baru.
 - **Catat Transaksi**: Masuk ke bagian **Transaksi** (nasabah aktif langsung terpilih beserta kartu & checklist-nya), pilih jenis transaksi, masukkan nominal transaksi, periksa komisi (otomatis terisi dari tarif komisi), lalu klik **Simpan transaksi**.
 - **Cari Kartu & Mode Tampilan**: Gunakan kolom pencarian di **Kartu tersimpan** untuk mencari berdasarkan nama atau nomor HP (progres tanda setiap nasabah tampil langsung di daftar), gunakan tab navigasi di atas untuk fokus ke bagian tertentu, dan centang **Cetak hemat / ringkas** bila ingin menghemat kertas saat cetak.
