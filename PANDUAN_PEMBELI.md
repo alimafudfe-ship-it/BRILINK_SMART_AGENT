@@ -12,14 +12,18 @@ Tautan Aplikasi: https://alimafudfe-ship-it.github.io/BRILINK_SMART_AGENT/
 - **Pilihan Warna Halaman Kerja**: Gunakan tombol pilihan warna (**Biru**, **Mint**, **Krem**, **Ungu**, **Abu**) pada bilah navigasi untuk mengubah warna latar halaman, seluruh kotak panel kerja, kolom isian, kartu nasabah, dan header secara menyeluruh (tersimpan otomatis di perangkat).
 - **Atur Tarif Komisi**: Buka bagian **Komisi**, isi nominal komisi per jenis transaksi (Transfer, Tarik tunai, Setor tunai, Pembayaran tagihan, Pembelian pulsa / token, Top up e-wallet, Lainnya), lalu klik **Simpan tarif komisi**.
 - **Buat & Simpan Kartu Nasabah**: Isi data toko/agen serta data nasabah, pilih jumlah kotak (`10`, `20`, atau `30`) dan desain kartu, lalu klik **Simpan kartu**.
+- **Catat Transaksi Lengkap dengan Tujuan / Sumber & Keterangan Spesifik**:
+  - **Transfer**: Otomatis memunculkan pilihan **Bank tujuan** (BRI, BCA, Mandiri, BNI, BSI, BTN, CIMB Niaga, SeaBank, Bank Jago, dll.) dan kolom **No. rekening tujuan**.
+  - **Setor tunai**: Otomatis memunculkan pilihan **Bank sumber / tujuan setor** dan kolom **No. rekening setor**.
+  - **Tarik tunai**: Otomatis memunculkan pilihan **Bank / kartu sumber** dan **No. rekening / kartu (opsional)**.
+  - **Pembayaran tagihan**: Otomatis memunculkan pilihan **Jenis tagihan** (*Listrik PLN Pascabayar*, *PDAM / Air*, *BPJS Kesehatan*, *Cicilan / Multifinance*, *Internet / WiFi*, *Pajak / PBB / Samsat*, *Kartu Kredit*, *Lainnya*) dan kolom **ID Pelanggan / No. Tagihan**.
+  - **Pembelian pulsa / token**: Otomatis memunculkan pilihan **Produk pulsa / token** (*Token Listrik PLN*, *Pulsa Telkomsel*, *Indosat*, *XL / Axis*, *Tri / Smartfren*, *Paket Data*) dan **Nomor HP / ID Meter PLN**.
+  - **Top up e-wallet**: Otomatis memunculkan pilihan **Nama e-wallet** (*DANA*, *OVO*, *GoPay*, *ShopeePay*, *LinkAja*, *BRIZZI*) dan **Nomor HP / ID E-Wallet**.
+  - Seluruh keterangan tersebut otomatis tercatat pada tabel riwayat transaksi, laporan cetak/PDF, dan file **Ekspor Excel**.
 - **Checklist Transaksi Nasabah (Otomatis 1x Transaksi = 1 Kotak & Terkunci hingga 30 Transaksi)**:
-  - Setiap nasabah memiliki riwayat checklist tersendiri. Begitu nasabah dipilih (lewat dropdown nasabah di form transaksi atau tombol **Buka & Transaksi** di daftar kartu tersimpan), kartu dan checklist transaksi sebelumnya langsung tampil otomatis.
-  - Kotak checklist **tidak bisa diklik manual** (agar tidak terjadi kelebihan centang atau salah pencet). Setiap kali agen menyimpan **1x transaksi** untuk nasabah tersebut, sistem otomatis menandai dan mengunci **1 kotak checklist** secara berurutan (1 transaksi = 1 kotak, 2 transaksi = 2 kotak, dst. hingga 30 transaksi).
+  - Kotak checklist tidak bisa diklik manual; setiap kali agen menyimpan **1x transaksi** untuk nasabah tersebut, sistem otomatis menandai dan mengunci **1 kotak checklist** secara berurutan (1 transaksi = 1 kotak, 2 transaksi = 2 kotak, dst. hingga penuh 30 transaksi).
   - Setelah penuh 30/30 transaksi, tombol **Reset siklus baru** akan muncul pada kartu bila agen ingin memulai putaran checklist baru.
-- **Catat Transaksi**: Masuk ke bagian **Transaksi** (nasabah aktif langsung terpilih beserta kartu & checklist-nya), pilih jenis transaksi, masukkan nominal transaksi, periksa komisi (otomatis terisi dari tarif komisi), lalu klik **Simpan transaksi**.
-- **Cari Kartu & Mode Tampilan**: Gunakan kolom pencarian di **Kartu tersimpan** untuk mencari berdasarkan nama atau nomor HP (progres tanda setiap nasabah tampil langsung di daftar), gunakan tab navigasi di atas untuk fokus ke bagian tertentu, dan centang **Cetak hemat / ringkas** bila ingin menghemat kertas saat cetak.
-- **Lihat Laporan, Cetak / PDF & Ekspor Excel**: Buka bagian **Laporan**, pilih periode (**Harian**, **Mingguan**, atau **Bulanan**) serta tanggal acuan, lalu gunakan tombol **Cetak / PDF Laporan** atau **Ekspor Excel**.
-- **Backup & Restore Data**: Gunakan tombol **Backup JSON** secara berkala untuk menyimpan cadangan data ke file perangkat, dan **Restore JSON** bila ingin memulihkan data dari file backup tersebut.
+- **Cari Kartu, Laporan & Backup**: Gunakan pencarian di **Kartu tersimpan**, ekspor laporan harian/mingguan/bulanan ke **PDF** atau **Excel**, dan lakukan **Backup JSON** secara berkala.
 
 ## Catatan Penting
 - Data tersimpan secara lokal di perangkat masing-masing pengguna; harap simpan file **Backup JSON** secara rutin sebagai cadangan tambahan.

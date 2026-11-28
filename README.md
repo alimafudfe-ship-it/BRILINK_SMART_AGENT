@@ -1,5 +1,11 @@
-# BRILink Smart Agent — PWA v0.3.2
+# BRILink Smart Agent — PWA v0.3.3
 
-Pembaruan v0.3.2:
-- **Checklist Murni Otomatis (1x Transaksi = 1 Kotak)**: Menonaktifkan klik manual pada kotak checklist dan mencegah klik ganda pada tombol simpan transaksi, sehingga jumlah kotak tercentang selalu sama persis dengan jumlah transaksi nasabah (1 transaksi = 1 kotak, 2 transaksi = 2 kotak, dst. hingga 30 transaksi).
-- **Warna Halaman Kerja Menyeluruh (5 Tema)**: Pilihan warna **Biru**, **Mint**, **Krem**, **Ungu**, dan **Abu** mewarnai seluruh kotak panel kerja, latar belakang luar, kolom input, kartu pratinjau, tabel, dan header.
+Pembaruan v0.3.3:
+- **Kolom Detail Dinamis Sesuai Jenis Transaksi**:
+  - **Transfer**: Pilihan *Bank tujuan* (BRI, BCA, Mandiri, BNI, BSI, BTN, CIMB Niaga, SeaBank, Bank Jago, dll.) + *No. rekening tujuan*.
+  - **Setor tunai**: Pilihan *Bank sumber / tujuan setor* + *No. rekening setor*.
+  - **Tarik tunai**: Pilihan *Bank / kartu sumber* + *No. rekening / kartu (opsional)*.
+  - **Pembayaran tagihan**: Pilihan *Jenis tagihan* (*Listrik PLN Pascabayar*, *PDAM / Air*, *BPJS Kesehatan*, *Cicilan / Multifinance*, *Internet / WiFi*, *Pajak / PBB / Samsat*, *Kartu Kredit*, *Lainnya*) + *ID Pelanggan / No. Tagihan*.
+  - **Pembelian pulsa / token**: Pilihan *Produk pulsa / token* (*Token Listrik PLN*, operator seluler, paket data) + *Nomor HP / ID Meter PLN*.
+  - **Top up e-wallet**: Pilihan *Nama e-wallet* (*DANA*, *OVO*, *GoPay*, *ShopeePay*, *LinkAja*, *BRIZZI*) + *Nomor HP / ID E-Wallet*.
+- **Tercatat di Riwayat, Laporan PDF & Ekspor Excel**: Keterangan bank, rekening tujuan/sumber, maupun jenis tagihan tampil jelas di setiap baris transaksi serta kolom *Tujuan / Keterangan* saat diekspor ke Excel.
