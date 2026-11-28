@@ -1,5 +1,5 @@
-# BRILink Smart Agent — PWA v0.2.3
+# BRILink Smart Agent — PWA v0.2.5
 
-Paket siap kirim ke pembeli (root folder langsung berisi file aplikasi):
-- Berisi `index.html`, `app.js`, `manifest.webmanifest`, `service-worker.js`, dan `assets/icon.svg` langsung di root ZIP agar mudah diekstrak dan diunggah.
-- Fitur lengkap: nasabah aktif otomatis terpilih pada transaksi, pengaturan tarif komisi, laporan harian/mingguan/bulanan, Cetak / PDF Laporan, Ekspor Excel, tab navigasi panel kanan, badge nasabah aktif, pencarian kartu, cetak hemat/ringkas, serta Backup & Restore JSON.
+Pembaruan v0.2.5:
+- Memperbesar ukuran huruf di tampilan HP (label, kotak input, catatan/keterangan, tombol, tabel transaksi & laporan, serta metrik) agar lebih jelas dibaca.
+- Tetap mempertahankan seluruh fitur dan struktur file siap unggah ke GitHub Pages.
