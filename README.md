@@ -1,5 +1,6 @@
-# BRILink Smart Agent — PWA v0.3.6
+# BRILink Smart Agent — PWA v0.3.7
 
-Pembaruan v0.3.6:
-- **Kotak Checklist Disembunyikan Bawaan dengan Tombol "Tampilkan kotak checklist"**: Grid kotak checklist (`1–30`) disembunyikan secara bawaan agar kartu lebih ringkas dan mudah dibaca di HP maupun PC, dengan tombol **Tampilkan kotak checklist** / **Sembunyikan kotak checklist** (serta otomatis terbuka saat mencetak kartu).
-- **Responsif Penuh Lintas Perangkat, Alur Kartu Rapi, Detail Transaksi Dinamis & 5 Tema Warna**: Mempertahankan seluruh pembaruan sebelumnya.
+Pembaruan v0.3.7 menambahkan:
+- Pemisahan biaya admin nasabah & komisi agen, riwayat transaksi per nasabah, serta filter/pencarian riwayat transaksi.
+- Status reward siap klaim & riwayat siklus selesai pada kartu dan daftar kartu tersimpan.
+- Cetak bukti catatan transaksi ringkas dan penanda waktu backup JSON terakhir.
