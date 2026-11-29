@@ -10,6 +10,7 @@ let txDateFilter='';
 let compactPrintMode=false;
 let currentWorkspaceTheme='sky';
 let checklistExpanded=false;
+let cardFormExpanded=false;
 let lastReceiptHtml='';
 let lastBackupAt='';
 
@@ -37,6 +38,7 @@ function formatTxDetail(t){if(!t)return '';if(t.detailText)return t.detailText;c
 function renderTxDynamicFields(){const type=$('txType')?.value||'Transfer';const cfg=TX_META_CONFIG[type]||TX_META_CONFIG['Lainnya'];const box=$('txDynamicFields');if(!box)return;const f1=cfg.type1==='select'?`<select id="txDetail1">${cfg.options1.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:`<input id="txDetail1" type="text" placeholder="${esc(cfg.placeholder1||'')}">`;box.innerHTML=`<div class="field"><label for="txDetail1">${esc(cfg.label1)}</label>${f1}</div><div class="field"><label for="txDetail2">${esc(cfg.label2)}</label><input id="txDetail2" type="text" placeholder="${esc(cfg.placeholder2||'')}"></div>`}
 function applyWorkspaceTheme(themeKey){const t=WORKSPACE_THEMES[themeKey]||WORKSPACE_THEMES.sky;currentWorkspaceTheme=WORKSPACE_THEMES[themeKey]?themeKey:'sky';const root=document.documentElement.style;root.setProperty('--bg',t.bg);root.setProperty('--panel',t.panel);root.setProperty('--panel-border',t.panelBorder);root.setProperty('--input-bg',t.inputBg);root.setProperty('--card-bg',t.cardBg);root.setProperty('--accent',t.accent);root.setProperty('--accent-soft',t.accentSoft);root.setProperty('--accent-text',t.accentText);root.setProperty('--metric-bg',t.metricBg);root.setProperty('--head-grad',t.headGrad);const metaTheme=document.querySelector('meta[name="theme-color"]');if(metaTheme)metaTheme.setAttribute('content',t.accent);document.querySelectorAll('[data-ws-theme]').forEach(btn=>{const active=btn.dataset.wsTheme===currentWorkspaceTheme;btn.classList.toggle('active',active);btn.setAttribute('aria-pressed',String(active))});try{localStorage.setItem('brilink-ws-theme',currentWorkspaceTheme)}catch(e){}}
 function setChecklistExpanded(expanded,forceForPrint=false){checklistExpanded=Boolean(expanded);const box=$('checklistCollapseBox');const btn=$('toggleChecklistBtn');if(box){const shouldShow=checklistExpanded||forceForPrint;box.classList.toggle('checklist-hidden',!shouldShow)}if(btn){btn.textContent=checklistExpanded?'Sembunyikan kotak checklist':'Tampilkan kotak checklist';btn.setAttribute('aria-expanded',String(checklistExpanded))}}
+function setCardFormExpanded(expanded){cardFormExpanded=Boolean(expanded);const box=$('cardFormCollapseBox');const btn=$('toggleCardFormBtn');if(box){box.classList.toggle('card-form-hidden',!cardFormExpanded)}if(btn){btn.textContent=cardFormExpanded?'Sembunyikan form':'Tampilkan form data kartu nasabah';btn.setAttribute('aria-expanded',String(cardFormExpanded))}}
 
 function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open('brilink-smart-agent',2);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('cards'))d.createObjectStore('cards',{keyPath:'id'});if(!d.objectStoreNames.contains('outbox'))d.createObjectStore('outbox',{keyPath:'id'});if(!d.objectStoreNames.contains('transactions'))d.createObjectStore('transactions',{keyPath:'id'});if(!d.objectStoreNames.contains('rates'))d.createObjectStore('rates',{keyPath:'type'});};r.onsuccess=()=>{db=r.result;resolve(db)};r.onerror=()=>reject(r.error)})}
 function store(name,mode='readonly'){return db.transaction(name,mode).objectStore(name)}
@@ -184,7 +186,7 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 
 async function save(){
   const v=values();
-  if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');alert('Mohon isi: '+missing.join(', ')+'.');return}
+  if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');setCardFormExpanded(true);alert('Mohon isi: '+missing.join(', ')+'.');return}
   const id=currentCardId||crypto.randomUUID();
   const old=await req(store('cards').get(id));
   const maxCount=Number(v.count||30);
@@ -231,7 +233,7 @@ async function sync(){
 
 async function exportBackupJson(){
   const nowIso=new Date().toISOString();
-  const payload={app:'BRILink Smart Agent',version:'0.3.7',exportedAt:nowIso,cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates'),outbox:await all('outbox')};
+  const payload={app:'BRILink Smart Agent',version:'0.3.8',exportedAt:nowIso,cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates'),outbox:await all('outbox')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -496,6 +498,7 @@ async function renderReport(){
 fields.forEach(k=>{const el=document.getElementById(k);if(!el)return;const update=()=>{if(k==='count')checkedMarks=checkedMarks.filter(n=>n<=Number(el.value||30));render()};el.addEventListener('input',update);el.addEventListener('change',update)});
 document.querySelectorAll('[data-ws-theme]').forEach(btn=>{btn.onclick=()=>applyWorkspaceTheme(btn.dataset.wsTheme)});
 document.querySelectorAll('[data-right-tab]').forEach(btn=>{btn.onclick=()=>setRightTab(btn.dataset.rightTab)});
+if($('toggleCardFormBtn')){$('toggleCardFormBtn').onclick=()=>setCardFormExpanded(!cardFormExpanded)}
 if($('toggleChecklistBtn')){$('toggleChecklistBtn').onclick=()=>setChecklistExpanded(!checklistExpanded)}
 if($('cardSearch')){$('cardSearch').oninput=async e=>{cardSearchQuery=e.target.value||'';await refresh()}}
 if($('clearCardSearch')){$('clearCardSearch').onclick=async()=>{cardSearchQuery='';if($('cardSearch'))$('cardSearch').value='';await refresh()}}
@@ -535,6 +538,7 @@ window.addEventListener('offline',net);
   let savedWs='sky';
   try{savedWs=localStorage.getItem('brilink-ws-theme')||'sky'}catch(e){}
   applyWorkspaceTheme(savedWs);
+  setCardFormExpanded(false);
   setChecklistExpanded(false);
   if($('txDate')&&!$('txDate').value)$('txDate').value=localToday();
   await openDB();

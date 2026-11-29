@@ -2,13 +2,6 @@
 
 Tautan Aplikasi: https://alimafudfe-ship-it.github.io/BRILINK_SMART_AGENT/
 
-## Pembaruan v0.3.7
-1. **Operasional Kasir & Transaksi Harian**:
-   - Pemisahan **Biaya admin (Rp)** nasabah dan **Komisi agen (Rp)** pada pengaturan tarif maupun pencatatan transaksi.
-   - **Riwayat Transaksi per Nasabah** otomatis tampil saat nasabah dipilih/dibuka, lengkap dengan jumlah siklus selesai (`Nx Siklus Selesai`).
-   - **Filter & Pencarian Riwayat Transaksi** berdasarkan kata kunci (nama nasabah, bank, tagihan), jenis transaksi, dan tanggal.
-2. **Retensi & Kartu Nasabah**:
-   - Penanda **Reward Siap Klaim** saat checklist nasabah mencapai target penuh (misalnya `30/30`), disertai badge jumlah siklus selesai (`Nx Siklus Selesai`).
-3. **Cetak Bukti Catatan & Pengingat Backup**:
-   - Panel **Bukti catatan transaksi** dengan tombol **Cetak bukti** setelah transaksi tersimpan.
-   - Informasi **Terakhir backup JSON** otomatis tampil dan diperbarui setiap kali **Backup JSON** dijalankan.
+## Pembaruan v0.3.8
+- **Toggle Form Data Kartu Nasabah**: Form **Data kartu nasabah** disembunyikan secara bawaan dengan tombol **Tampilkan form data kartu nasabah** agar layar kasir lebih ringkas, lalu otomatis terbuka saat tombol tersebut diklik (dan bisa ditutup kembali dengan **Sembunyikan form**).
+- **Semua Fitur v0.3.7 Tetap Aktif**: Biaya admin & komisi agen terpisah, riwayat transaksi per nasabah, filter riwayat transaksi, status reward siap klaim & siklus selesai, cetak bukti catatan transaksi, serta penanda backup JSON terakhir.
