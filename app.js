@@ -2,8 +2,8 @@ const $=id=>document.getElementById(id);
 const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const TRIAL_MAX_CUSTOMERS=10;
 const ACTIVATION_WA='085697834766';
-const DB_NAME='brilink-smart-agent-v042';
-const LOCK_STORAGE_KEY='brilink-v042-trial-lock';
+const DB_NAME='brilink-smart-agent-v043';
+const LOCK_STORAGE_KEY='brilink-v043-trial-lock';
 
 let currentCardId=null;
 let checkedMarks=[];
@@ -62,7 +62,7 @@ function showToast(msg,type='info',ms=3600){
   setTimeout(()=>{item.classList.remove('show');setTimeout(()=>item.remove(),260)},ms);
 }
 
-async function hashSecret(plain,salt='brilink-v042'){
+async function hashSecret(plain,salt='brilink-v043'){
   const text=String(plain||'');
   try{
     if(window.crypto&&window.crypto.subtle){
@@ -680,7 +680,7 @@ async function renderReport(){
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.4.2',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.4.3',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -767,6 +767,7 @@ function bindEvents(){
   if($('removePassBtn')){$('removePassBtn').addEventListener('click',handleRemovePass)}
   if($('lockAppNowBtn')){$('lockAppNowBtn').addEventListener('click',handleLockAppNow)}
   if($('unlockForm')){$('unlockForm').addEventListener('submit',handleUnlockSubmit)}
+  if($('unlockSubmitBtn')){$('unlockSubmitBtn').addEventListener('click',handleUnlockSubmit)}
   if($('toggleRecoveryBtn')){$('toggleRecoveryBtn').addEventListener('click',()=>$('recoveryResetBox')?.classList.toggle('hidden'))}
   if($('recoveryResetBtn')){$('recoveryResetBtn').addEventListener('click',handleRecoveryResetPass)}
   if($('resetChecklistBtn')){$('resetChecklistBtn').addEventListener('click',resetCompletedCycle)}
@@ -785,9 +786,27 @@ function bindEvents(){
   if($('savedList')){$('savedList').addEventListener('click',async e=>{const loadBtn=e.target.closest('[data-load]');const delBtn=e.target.closest('[data-del]');if(loadBtn){await selectActiveCustomerById(loadBtn.dataset.load,true)}else if(delBtn){const id=delBtn.dataset.del;if(confirm('Hapus kartu nasabah ini dari perangkat?')){await del('cards',id);if(currentCardId===id)fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic'});await refresh();await fillCustomerOptions();await renderCustomerHistory()}}})}
 }
 
-function net(){if($('netStatus'))$('netStatus').textContent=navigator.onLine?'● Online':'● Offline'}
-window.addEventListener('online',net);
-window.addEventListener('offline',net);
+async function checkRealConnection(){
+  const el=$('netStatus');
+  if(!el)return;
+  if(navigator.onLine===false){
+    el.textContent='● Offline';
+    return;
+  }
+  el.textContent='● Online';
+  try{
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),2500);
+    await fetch('./manifest.webmanifest?_='+Date.now(),{cache:'no-store',signal:controller.signal});
+    clearTimeout(timer);
+    el.textContent='● Online';
+  }catch(e){
+    el.textContent=navigator.onLine?'● Online':'● Offline';
+  }
+}
+
+window.addEventListener('online',checkRealConnection);
+window.addEventListener('offline',checkRealConnection);
 ['pointerdown','keydown','touchstart'].forEach(evt=>window.addEventListener(evt,resetIdleTimer,{passive:true}));
 
 async function bootApp(){
@@ -802,7 +821,7 @@ async function bootApp(){
   setCardFormExpanded(true);
   setChecklistExpanded(false);
   if($('txDate')&&!$('txDate').value)$('txDate').value=localToday();
-  net();
+  checkRealConnection();
   try{
     await openDB();
     await seedInitialSampleData();
