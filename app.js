@@ -707,8 +707,7 @@ async function exportExcelCsv(){
     const com=Number(t.commission)||0;
     lines.push([t.date||'',t.customerName||c.customer||'',c.phone||'',t.type||'',formatTxDetail(t),amt,adm,com,amt+adm].map(csvCell).join(';'));
   }
-  const csvContent='﻿'+lines.join('
-');
+  const csvContent='﻿'+lines.join('\n');
   const blob=new Blob([csvContent],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
