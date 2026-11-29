@@ -1,7 +1,7 @@
 {
-  "name": "BRILink Smart Agent (Demo)",
-  "short_name": "BRILink Demo",
-  "description": "Versi Demo PWA offline kartu nasabah, transaksi & komisi",
+  "name": "BRILink Smart Agent",
+  "short_name": "BRILink Agent",
+  "description": "PWA offline kartu nasabah, transaksi & komisi",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
