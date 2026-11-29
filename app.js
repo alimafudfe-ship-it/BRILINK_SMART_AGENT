@@ -7,15 +7,17 @@ let cardSearchQuery='';
 let txSearchQuery='';
 let txTypeFilter='ALL';
 let txDateFilter='';
-let compactPrintMode=false;
 let currentWorkspaceTheme='sky';
 let checklistExpanded=false;
 let cardFormExpanded=false;
 let lastReceiptHtml='';
 let lastBackupAt='';
 let appPassHash='';
+let appRecoveryHash='';
 let appPassEnabled=false;
 let isAppUnlocked=false;
+let autoLockMinutes=0;
+let idleTimerId=null;
 
 const WORKSPACE_THEMES={
   sky:{name:'Biru Langit',bg:'#cfe3fa',panel:'#e8f2fe',panelBorder:'#9ec2ec',inputBg:'#f7fbff',cardBg:'#eef6ff',accent:'#0b5da8',accentSoft:'#d4e6fc',accentText:'#0d3f73',metricBg:'#dcebfb',headGrad:'linear-gradient(120deg,#073b70,#0877bd)'},
@@ -37,10 +39,21 @@ const TX_META_CONFIG={
 const fields=['storeName','agent','agentNo','address','customer','phone','count','theme','reward','slogan'];
 let db;
 
-async function hashPassword(plain){
+function showToast(msg,type='info',ms=3600){
+  const host=$('toastContainer');
+  if(!host){console.log(msg);return}
+  const item=document.createElement('div');
+  item.className=`toast-item toast-${type}`;
+  item.textContent=String(msg||'');
+  host.appendChild(item);
+  requestAnimationFrame(()=>item.classList.add('show'));
+  setTimeout(()=>{item.classList.remove('show');setTimeout(()=>item.remove(),260)},ms);
+}
+
+async function hashSecret(plain,salt='brilink-v040'){
   const text=String(plain||'');
   if(window.crypto&&window.crypto.subtle){
-    const buf=new TextEncoder().encode('brilink-pass-v039:'+text);
+    const buf=new TextEncoder().encode(`${salt}:${text}`);
     const digest=await window.crypto.subtle.digest('SHA-256',buf);
     return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
   }
@@ -52,20 +65,37 @@ async function hashPassword(plain){
 function loadPassConfig(){
   try{
     const raw=localStorage.getItem('brilink-app-lock');
-    if(!raw){appPassHash='';appPassEnabled=false;isAppUnlocked=true;return}
+    if(!raw){appPassHash='';appRecoveryHash='';autoLockMinutes=0;appPassEnabled=false;isAppUnlocked=true;return}
     const cfg=JSON.parse(raw);
     appPassHash=String(cfg.hash||'');
+    appRecoveryHash=String(cfg.recoveryHash||'');
+    autoLockMinutes=Math.max(0,Number(cfg.autoLockMinutes)||0);
     appPassEnabled=Boolean(cfg.enabled&&appPassHash);
     isAppUnlocked=!appPassEnabled;
-  }catch(e){appPassHash='';appPassEnabled=false;isAppUnlocked=true}
+  }catch(e){appPassHash='';appRecoveryHash='';autoLockMinutes=0;appPassEnabled=false;isAppUnlocked=true}
 }
 
-function savePassConfig(enabled,hash){
+function savePassConfig(enabled,hash,recoveryHash,autoMins){
   appPassEnabled=Boolean(enabled&&hash);
   appPassHash=appPassEnabled?String(hash):'';
+  appRecoveryHash=appPassEnabled?String(recoveryHash||''):'';
+  autoLockMinutes=appPassEnabled?Math.max(0,Number(autoMins)||0):0;
   isAppUnlocked=!appPassEnabled;
-  try{localStorage.setItem('brilink-app-lock',JSON.stringify({enabled:appPassEnabled,hash:appPassHash}))}catch(e){}
+  try{localStorage.setItem('brilink-app-lock',JSON.stringify({enabled:appPassEnabled,hash:appPassHash,recoveryHash:appRecoveryHash,autoLockMinutes}))}catch(e){}
   updatePassUiState();
+  resetIdleTimer();
+}
+
+function resetIdleTimer(){
+  if(idleTimerId){clearTimeout(idleTimerId);idleTimerId=null}
+  if(!appPassEnabled||!isAppUnlocked||autoLockMinutes<=0)return;
+  idleTimerId=setTimeout(()=>{
+    if(appPassEnabled&&isAppUnlocked){
+      isAppUnlocked=false;
+      updatePassUiState();
+      showToast(`Aplikasi terkunci otomatis setelah ${autoLockMinutes} menit tidak aktif.`,'warn',4000);
+    }
+  },autoLockMinutes*60*1000);
 }
 
 function showLockOverlay(show){
@@ -75,6 +105,7 @@ function showLockOverlay(show){
   if(show){
     if($('unlockPassInput')){$('unlockPassInput').value='';setTimeout(()=>$('unlockPassInput')?.focus(),60)}
     if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='';
+    if($('recoveryResetBox'))$('recoveryResetBox').classList.add('hidden');
   }
 }
 
@@ -82,8 +113,11 @@ function updatePassUiState(){
   const badge=$('passStatusBadge');
   const btnRemove=$('removePassBtn');
   const btnLockNow=$('lockAppNowBtn');
+  const autoSel=$('autoLockSelect');
+  if(autoSel)autoSel.value=String(autoLockMinutes||0);
   if(badge){
-    badge.textContent=appPassEnabled?'Kunci Password: AKTIF':'Kunci Password: NONAKTIF';
+    const autoTxt=appPassEnabled&&autoLockMinutes>0?` · Auto-lock ${autoLockMinutes} mnt`:'';
+    badge.textContent=appPassEnabled?`Kunci Password: AKTIF${autoTxt}`:'Kunci Password: NONAKTIF';
     badge.classList.toggle('pass-active',appPassEnabled);
   }
   if(btnRemove)btnRemove.classList.toggle('hidden',!appPassEnabled);
@@ -94,22 +128,28 @@ function updatePassUiState(){
 async function handleSetOrChangePass(){
   const p1=($('newPassInput')?.value||'').trim();
   const p2=($('confirmPassInput')?.value||'').trim();
-  if(p1.length<4){alert('Password minimal 4 karakter.');return}
-  if(p1!==p2){alert('Konfirmasi password tidak sama.');return}
-  const h=await hashPassword(p1);
-  savePassConfig(true,h);
+  const rec=($('recoveryCodeInput')?.value||'').trim();
+  const mins=Math.max(0,Number($('autoLockSelect')?.value)||0);
+  if(p1.length<4){showToast('Password minimal 4 karakter.','error');return}
+  if(p1!==p2){showToast('Konfirmasi password tidak sama.','error');return}
+  if(rec.length<4){showToast('Kode pemulihan (lupa password) wajib diisi minimal 4 karakter.','error');return}
+  const h=await hashSecret(p1,'brilink-pass');
+  const rh=await hashSecret(rec.toLowerCase(),'brilink-recovery');
+  savePassConfig(true,h,rh,mins);
   isAppUnlocked=true;
   updatePassUiState();
+  resetIdleTimer();
   if($('newPassInput'))$('newPassInput').value='';
   if($('confirmPassInput'))$('confirmPassInput').value='';
-  alert('Password aplikasi berhasil diaktifkan dan disimpan di perangkat ini.');
+  if($('recoveryCodeInput'))$('recoveryCodeInput').value='';
+  showToast('Password & kode pemulihan berhasil diaktifkan.','success',4200);
 }
 
 function handleRemovePass(){
   if(!appPassEnabled)return;
   if(!confirm('Nonaktifkan kunci password aplikasi di perangkat ini?'))return;
-  savePassConfig(false,'');
-  alert('Kunci password dinonaktifkan.');
+  savePassConfig(false,'','',0);
+  showToast('Kunci password dinonaktifkan.','info');
 }
 
 function handleLockAppNow(){
@@ -123,14 +163,40 @@ async function handleUnlockSubmit(e){
   if(!appPassEnabled){isAppUnlocked=true;updatePassUiState();return}
   const entered=($('unlockPassInput')?.value||'').trim();
   if(!entered){if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Masukkan password terlebih dahulu.';return}
-  const h=await hashPassword(entered);
+  const h=await hashSecret(entered,'brilink-pass');
   if(h===appPassHash){
     isAppUnlocked=true;
     updatePassUiState();
+    resetIdleTimer();
+    showToast('Aplikasi berhasil dibuka.','success',2400);
   }else{
-    if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Password salah. Silakan coba lagi.';
-    if($('unlockPassInput')){$('unlockPassInput').select()}
+    if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Password salah. Silakan coba lagi atau gunakan Kode Pemulihan.';
+    if($('unlockPassInput'))$('unlockPassInput').select();
   }
+}
+
+async function handleRecoveryResetPass(){
+  if(!appRecoveryHash){
+    if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Kode pemulihan belum diatur pada perangkat ini.';
+    return;
+  }
+  const code=($('unlockRecoveryInput')?.value||'').trim().toLowerCase();
+  const newP=($('unlockNewPassInput')?.value||'').trim();
+  if(!code){if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Masukkan kode pemulihan terlebih dahulu.';return}
+  if(newP.length<4){if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Password baru minimal 4 karakter.';return}
+  const rh=await hashSecret(code,'brilink-recovery');
+  if(rh!==appRecoveryHash){
+    if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Kode pemulihan tidak cocok.';
+    return;
+  }
+  const nh=await hashSecret(newP,'brilink-pass');
+  savePassConfig(true,nh,appRecoveryHash,autoLockMinutes);
+  isAppUnlocked=true;
+  updatePassUiState();
+  resetIdleTimer();
+  if($('unlockRecoveryInput'))$('unlockRecoveryInput').value='';
+  if($('unlockNewPassInput'))$('unlockNewPassInput').value='';
+  showToast('Password berhasil direset dengan kode pemulihan.','success',4000);
 }
 
 function formatTxDetail(t){if(!t)return '';if(t.detailText)return t.detailText;const p=[t.detailPrimary,t.detailSecondary].filter(Boolean);return p.join(' · ')}
@@ -208,15 +274,15 @@ function updateChecklistStatus(){
 
 async function toggleMark(n){
   const max=Number($('count').value)||30;
-  if(!currentCardId){alert('Simpan kartu nasabah terlebih dahulu. Setiap 1x simpan transaksi akan otomatis menandai 1 kotak checklist.');return}
-  if(checkedMarks.includes(n)){alert(`Kotak nomor ${n} sudah terisi dari transaksi dan terkunci permanen sampai mencapai ${max} transaksi.`);return}
-  alert('Kotak checklist tidak bisa dicentang manual. Silakan simpan transaksi nasabah di panel "Catat transaksi nasabah" — setiap 1x transaksi otomatis mengisi 1 kotak checklist secara berurutan.');
+  if(!currentCardId){showToast('Simpan kartu nasabah terlebih dahulu.','warn');return}
+  if(checkedMarks.includes(n)){showToast(`Kotak #${n} sudah terisi dari transaksi dan terkunci sampai penuh ${max}.`,'info');return}
+  showToast('Kotak checklist terisi otomatis saat simpan transaksi nasabah.','info');
 }
 
 async function resetCompletedCycle(){
   if(!currentCardId)return;
   const max=Number($('count').value)||30;
-  if(checkedMarks.length<max){alert(`Checklist baru bisa di-reset setelah penuh mencapai ${max} transaksi.`);return}
+  if(checkedMarks.length<max){showToast(`Checklist baru bisa di-reset setelah penuh mencapai ${max} transaksi.`,'warn');return}
   const card=await req(store('cards').get(currentCardId));
   if(!card)return;
   if(!confirm(`Kartu ${card.customer||'nasabah ini'} sudah penuh (${max}/${max} transaksi). Pastikan reward sudah diserahkan, lalu reset checklist untuk memulai siklus 1–${max} yang baru?`))return;
@@ -231,7 +297,7 @@ async function resetCompletedCycle(){
   updateChecklistStatus();
   await refresh();
   await fillCustomerOptions(card.id);
-  alert(`Siklus baru dimulai untuk ${card.customer||'nasabah ini'} (siklus selesai sebelumnya: ${card.completedCycles}x).`);
+  showToast(`Siklus baru dimulai untuk ${card.customer||'nasabah'} (siklus selesai: ${card.completedCycles}x).`,'success',4200);
 }
 
 async function autoAdvanceCustomerMark(customerId){
@@ -269,8 +335,9 @@ async function refresh(){
     const max=Number(x.count)||30;
     const cycles=Number(x.completedCycles)||0;
     const isClaimReady=cnt>=max;
-    return `<div class="record ${x.id===currentCardId?'active-record':''}"><div><strong>${esc(x.customer||'Tanpa nama')} ${x.id===currentCardId?'<span class="mini-tag">Aktif</span>':''} <span class="mini-tag cycle-tag">${cnt}/${max} tanda</span>${isClaimReady?' <span class="mini-tag claim-tag">Reward Siap Klaim</span>':''}${cycles>0?` <span class="mini-tag history-tag">${cycles}x Siklus Selesai</span>`:''}</strong><small>${esc(x.phone||'Tanpa HP')} · ${esc(x.storeName||'')} · Agen: ${esc(x.agent||'')} · ${new Date(x.updatedAt).toLocaleString('id-ID')}</small></div><div class="record-actions"><button data-load="${x.id}">Buka & Transaksi</button><button data-del="${x.id}">Hapus</button></div></div>`;
-  }).join(''):(q?'<p class="hint">Tidak ada kartu nasabah yang cocok dengan pencarian.</p>':'<p class="hint">Belum ada kartu tersimpan.</p>');
+    const demoBadge=x.isDemo?' <span class="mini-tag demo-tag">Demo</span>':'';
+    return `<div class="record ${x.id===currentCardId?'active-record':''}"><div><strong>${esc(x.customer||'Tanpa nama')} ${x.id===currentCardId?'<span class="mini-tag">Aktif</span>':''}${demoBadge} <span class="mini-tag cycle-tag">${cnt}/${max} tanda</span>${isClaimReady?' <span class="mini-tag claim-tag">Reward Siap Klaim</span>':''}${cycles>0?` <span class="mini-tag history-tag">${cycles}x Siklus Selesai</span>`:''}</strong><small>${esc(x.phone||'Tanpa HP')} · ${esc(x.storeName||'')} · Agen: ${esc(x.agent||'')} · ${new Date(x.updatedAt).toLocaleString('id-ID')}</small></div><div class="record-actions"><button data-load="${x.id}">Buka & Transaksi</button><button data-del="${x.id}">Hapus</button></div></div>`;
+  }).join(''):(q?'<p class="hint">Tidak ada kartu nasabah yang cocok dengan pencarian.</p>':'<p class="hint">Belum ada kartu tersimpan. Buka form Data kartu nasabah atau klik "Muat Data Contoh" untuk mencoba.</p>');
   updateBackupStatusBanner();
   await updateActiveCustomerBadge();
 }
@@ -285,13 +352,13 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 
 async function save(){
   const v=values();
-  if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');setCardFormExpanded(true);alert('Mohon isi: '+missing.join(', ')+'.');return}
+  if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');setCardFormExpanded(true);showToast('Mohon isi: '+missing.join(', ')+'.','error');return}
   const id=currentCardId||crypto.randomUUID();
   const old=await req(store('cards').get(id));
   const maxCount=Number(v.count||30);
   const oldMarks=Array.isArray(old?.checkedMarks)?old.checkedMarks.map(Number):[];
   const mergedMarks=[...new Set([...oldMarks,...checkedMarks])].filter(n=>n>=1&&n<=maxCount).sort((a,b)=>a-b);
-  const item={...v,id,checkedMarks:mergedMarks,completedCycles:Number(old?.completedCycles)||0,updatedAt:Date.now(),syncedAt:null};
+  const item={...v,id,checkedMarks:mergedMarks,completedCycles:Number(old?.completedCycles)||0,isDemo:Boolean(old?.isDemo),updatedAt:Date.now(),syncedAt:null};
   await put('cards',item);
   await put('outbox',{id,cardId:id,action:'upsert',createdAt:Date.now()});
   currentCardId=id;
@@ -301,17 +368,74 @@ async function save(){
   await refresh();
   await fillCustomerOptions(id);
   await renderCustomerHistory();
-  alert(old?'Perubahan kartu tersimpan. Checklist sebelumnya tetap terkunci aman.':'Kartu nasabah tersimpan. Setiap 1x simpan transaksi untuk nasabah ini akan otomatis menandai 1 kotak checklist.');
+  showToast(old?'Perubahan kartu tersimpan. Checklist sebelumnya tetap terkunci aman.':'Kartu nasabah tersimpan. Setiap 1x transaksi otomatis menandai 1 kotak.','success');
+}
+
+async function loadDemoSampleData(){
+  const today=localToday();
+  const demoCards=[
+    {id:'demo-card-01',storeName:'Toko Berkah Mandiri',agent:'Budi Santoso',agentNo:'BRI-108',address:'Jl. Raya Pondok Cabe No. 12',customer:'Siti Aminah',phone:'081234567890',count:'10',theme:'classic',reward:'Gratis 1x biaya admin transfer s.d. Rp6.500',slogan:'Terima kasih telah bertransaksi bersama kami',checkedMarks:[1,2,3,4,5,6,7,8,9,10],completedCycles:1,isDemo:true,updatedAt:Date.now()-300000,syncedAt:null},
+    {id:'demo-card-02',storeName:'Toko Berkah Mandiri',agent:'Budi Santoso',agentNo:'BRI-108',address:'Jl. Raya Pondok Cabe No. 12',customer:'Ahmad Fauzi',phone:'085711223344',count:'30',theme:'modern',reward:'Kumpulkan 30 transaksi gratis voucher belanja Rp15.000',slogan:'Cepat, aman & terpercaya',checkedMarks:[1,2,3],completedCycles:0,isDemo:true,updatedAt:Date.now()-120000,syncedAt:null}
+  ];
+  const demoRates=[
+    {type:'Transfer',commission:3000,adminFee:6500},
+    {type:'Tarik tunai',commission:2500,adminFee:5000},
+    {type:'Setor tunai',commission:2500,adminFee:5000},
+    {type:'Pembayaran tagihan',commission:2000,adminFee:3500},
+    {type:'Pembelian pulsa / token',commission:1500,adminFee:2000},
+    {type:'Top up e-wallet',commission:1500,adminFee:2500},
+    {type:'Lainnya',commission:1000,adminFee:2000}
+  ];
+  const demoTxs=[
+    {id:'demo-tx-01',customerId:'demo-card-01',customerName:'Siti Aminah',type:'Transfer',detailPrimary:'BCA',detailSecondary:'7310293847 a.n. Rina',detailText:'BCA · 7310293847 a.n. Rina',date:today,amount:1500000,adminFee:6500,commission:3000,isDemo:true,createdAt:Date.now()-240000},
+    {id:'demo-tx-02',customerId:'demo-card-01',customerName:'Siti Aminah',type:'Pembelian pulsa / token',detailPrimary:'Token Listrik PLN',detailSecondary:'56123498710',detailText:'Token Listrik PLN · 56123498710',date:today,amount:100000,adminFee:2000,commission:1500,isDemo:true,createdAt:Date.now()-180000},
+    {id:'demo-tx-03',customerId:'demo-card-02',customerName:'Ahmad Fauzi',type:'Top up e-wallet',detailPrimary:'DANA',detailSecondary:'085711223344',detailText:'DANA · 085711223344',date:today,amount:250000,adminFee:2500,commission:1500,isDemo:true,createdAt:Date.now()-60000}
+  ];
+  for(const c of demoCards)await put('cards',c);
+  for(const r of demoRates)await put('rates',r);
+  for(const t of demoTxs)await put('transactions',t);
+  await initFinance();
+  await selectActiveCustomerById('demo-card-01',false);
+  await refresh();
+  showToast('Data contoh berhasil dimuat (2 nasabah & 3 transaksi contoh).','success',4000);
+}
+
+async function clearDemoSampleData(){
+  if(!confirm('Hapus seluruh data contoh (Demo) dari perangkat ini? Data asli Anda tetap aman.'))return;
+  const cards=await all('cards');
+  const txs=await all('transactions');
+  let removed=0;
+  for(const c of cards){
+    if(c.isDemo||String(c.id).startsWith('demo-')){
+      await del('cards',c.id);
+      await del('outbox',c.id);
+      removed++;
+    }
+  }
+  for(const t of txs){
+    if(t.isDemo||String(t.id).startsWith('demo-')){
+      await del('transactions',t.id);
+    }
+  }
+  if(currentCardId&&String(currentCardId).startsWith('demo-')){
+    fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
+  }
+  await refresh();
+  await fillCustomerOptions('');
+  await renderTransactions();
+  await renderCustomerHistory();
+  await renderReport();
+  showToast(removed?`Data contoh (${removed} kartu demo) berhasil dibersihkan.`:'Tidak ada data contoh tersisa.','info');
 }
 
 async function sync(){
   const cfg=JSON.parse(localStorage.getItem('brilink-supabase')||'{}');
-  if(!cfg.url||!cfg.key){alert('Isi URL dan anon/publishable key Supabase terlebih dahulu.');return}
-  if(!navigator.onLine){alert('Perangkat sedang offline. Antrean akan tetap tersimpan.');return}
+  if(!cfg.url||!cfg.key){showToast('Isi URL dan anon/publishable key Supabase terlebih dahulu.','warn');return}
+  if(!navigator.onLine){showToast('Perangkat sedang offline. Antrean tetap tersimpan lokal.','warn');return}
   const queue=await all('outbox');
-  if(!queue.length){alert('Tidak ada data dalam antrean.');return}
+  if(!queue.length){showToast('Tidak ada data dalam antrean sinkronisasi.','info');return}
   let token=localStorage.getItem('brilink-access-token');
-  if(!token){alert('Login Supabase belum dikonfigurasi pada versi ini. Siapkan autentikasi sesuai panduan; jangan menaruh service_role key di aplikasi.');return}
+  if(!token){showToast('Login Supabase belum dikonfigurasi pada versi ini.','warn',4200);return}
   let ok=0;
   for(const job of queue){
     const card=await req(store('cards').get(job.cardId));
@@ -327,12 +451,12 @@ async function sync(){
     }catch(e){console.error(e);break}
   }
   await refresh();
-  alert(`Sinkronisasi selesai: ${ok} data terkirim. Periksa dashboard Supabase untuk verifikasi.`);
+  showToast(`Sinkronisasi selesai: ${ok} data terkirim.`,'success');
 }
 
 async function exportBackupJson(){
   const nowIso=new Date().toISOString();
-  const payload={app:'BRILink Smart Agent',version:'0.3.9',exportedAt:nowIso,cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates'),outbox:await all('outbox')};
+  const payload={app:'BRILink Smart Agent',version:'0.4.0',exportedAt:nowIso,cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates'),outbox:await all('outbox')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -345,6 +469,7 @@ async function exportBackupJson(){
   lastBackupAt=nowIso;
   try{localStorage.setItem('brilink-last-backup',lastBackupAt)}catch(e){}
   updateBackupStatusBanner();
+  showToast('File Backup JSON berhasil diunduh.','success');
 }
 
 async function handleRestoreJsonFile(file){
@@ -352,7 +477,7 @@ async function handleRestoreJsonFile(file){
   try{
     const text=await file.text();
     const data=JSON.parse(text);
-    if(!data||!Array.isArray(data.cards)||!Array.isArray(data.transactions)){alert('Format file backup JSON tidak sesuai.');return}
+    if(!data||!Array.isArray(data.cards)||!Array.isArray(data.transactions)){showToast('Format file backup JSON tidak sesuai.','error');return}
     if(!confirm(`Pulihkan ${data.cards.length} kartu, ${data.transactions.length} transaksi, dan tarif komisi dari file backup? Data dengan ID sama akan diperbarui.`))return;
     for(const c of data.cards){if(c&&c.id)await put('cards',c)}
     for(const t of data.transactions){if(t&&t.id)await put('transactions',t)}
@@ -360,8 +485,8 @@ async function handleRestoreJsonFile(file){
     if(Array.isArray(data.outbox)){for(const o of data.outbox){if(o&&o.id)await put('outbox',o)}}
     await refresh();
     await initFinance();
-    alert('Backup data berhasil dipulihkan ke perangkat ini.');
-  }catch(err){console.error(err);alert('Gagal membaca file backup JSON. Pastikan file tidak rusak.')}
+    showToast('Backup data berhasil dipulihkan ke perangkat ini.','success');
+  }catch(err){console.error(err);showToast('Gagal membaca file backup JSON. Pastikan file tidak rusak.','error')}
   finally{if($('restoreFileInput'))$('restoreFileInput').value=''}
 }
 
@@ -421,7 +546,7 @@ async function saveRates(){
     await put('rates',{type,commission:comMap[type]||0,adminFee:admMap[type]||0});
   }
   await updateSuggestedRates();
-  alert('Tarif komisi agen & biaya admin nasabah berhasil disimpan.');
+  showToast('Tarif komisi agen & biaya admin nasabah berhasil disimpan.','success');
 }
 
 function buildReceiptHtml(item,card,markResult){
@@ -441,7 +566,7 @@ function showReceiptPreview(html){
 }
 
 function printReceipt(){
-  if(!lastReceiptHtml){alert('Belum ada bukti transaksi yang dibuat.');return}
+  if(!lastReceiptHtml){showToast('Belum ada bukti transaksi yang dibuat.','warn');return}
   applyCompactPrintClass();
   document.body.classList.remove('print-report');
   document.body.classList.add('print-receipt');
@@ -463,15 +588,15 @@ async function addTransaction(){
     const detailPrimary=($('txDetail1')?.value||'').trim();
     const detailSecondary=($('txDetail2')?.value||'').trim();
     const cfg=TX_META_CONFIG[type]||TX_META_CONFIG['Lainnya'];
-    if(!customerId){alert('Pilih nasabah terlebih dahulu.');return}
-    if(!date){alert('Isi tanggal transaksi.');return}
-    if(!detailPrimary){alert(`Mohon isi ${cfg.label1.toLowerCase()}.`);return}
-    if((type==='Transfer'||type==='Setor tunai'||type==='Pembayaran tagihan')&&!detailSecondary){alert(`Mohon isi ${cfg.label2.toLowerCase()} agar rincian transaksi jelas.`);return}
-    if(!Number.isFinite(amount)||amount<=0){alert('Nominal transaksi harus diisi lebih dari 0.');return}
-    if(!Number.isFinite(commission)||commission<0){alert('Komisi harus berupa angka 0 atau lebih.');return}
-    if(!Number.isFinite(adminFee)||adminFee<0){alert('Biaya admin harus berupa angka 0 atau lebih.');return}
+    if(!customerId){showToast('Pilih nasabah terlebih dahulu.','error');return}
+    if(!date){showToast('Isi tanggal transaksi.','error');return}
+    if(!detailPrimary){showToast(`Mohon isi ${cfg.label1.toLowerCase()}.`,'error');return}
+    if((type==='Transfer'||type==='Setor tunai'||type==='Pembayaran tagihan')&&!detailSecondary){showToast(`Mohon isi ${cfg.label2.toLowerCase()} agar rincian transaksi jelas.`,'error');return}
+    if(!Number.isFinite(amount)||amount<=0){showToast('Nominal transaksi harus diisi lebih dari 0.','error');return}
+    if(!Number.isFinite(commission)||commission<0){showToast('Komisi harus berupa angka 0 atau lebih.','error');return}
+    if(!Number.isFinite(adminFee)||adminFee<0){showToast('Biaya admin harus berupa angka 0 atau lebih.','error');return}
     const card=await req(store('cards').get(customerId));
-    if(!card){alert('Data nasabah tidak ditemukan.');return}
+    if(!card){showToast('Data nasabah tidak ditemukan.','error');return}
     if(currentCardId!==customerId){fill(card)}
     const detailText=[detailPrimary,detailSecondary].filter(Boolean).join(' · ');
     const item={id:crypto.randomUUID(),customerId,customerName:card.customer||'',type,detailPrimary,detailSecondary,detailText,date,amount,adminFee,commission,createdAt:Date.now()};
@@ -487,12 +612,10 @@ async function addTransaction(){
     await renderCustomerHistory();
     await renderReport();
     if(markResult&&markResult.addedMark){
-      const claimMsg=markResult.total>=markResult.max?`
-🎁 Target tercapai ${markResult.total}/${markResult.max}! Reward "${card.reward||'sesuai ketentuan agen'}" siap diserahkan.`:'';
-      alert(`Transaksi tersimpan (${type}: ${detailText})!
-Checklist kotak nomor ${markResult.addedMark} otomatis ditandai & terkunci (${markResult.total}/${markResult.max}).${claimMsg}`);
+      const claimMsg=markResult.total>=markResult.max?` · 🎁 Target tercapai ${markResult.total}/${markResult.max}! Reward siap diklaim.`:'';
+      showToast(`Transaksi tersimpan! Kotak #${markResult.addedMark} terisi (${markResult.total}/${markResult.max})${claimMsg}`,'success',4800);
     }else{
-      alert(`Transaksi tersimpan! Checklist kartu sudah penuh (${markResult?.total||30}/${markResult?.max||30}). Klik "Reset siklus baru" pada kartu bila ingin memulai putaran baru.`);
+      showToast(`Transaksi tersimpan! Kartu penuh (${markResult?.total||30}/${markResult?.max||30}). Klik "Reset siklus baru" bila reward sudah diserahkan.`,'warn',4800);
     }
   }finally{isSavingTx=false;if(btn)btn.disabled=false}
 }
@@ -549,7 +672,7 @@ function triggerPrint(mode){applyCompactPrintClass();document.body.classList.rem
 async function exportReportExcel(){
   const {period,anchor,start,end}=getReportBounds();
   const rows=(await all('transactions')).filter(t=>t.date>=start&&t.date<=end).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.createdAt-b.createdAt);
-  if(!rows.length){alert('Belum ada transaksi pada periode ini untuk diekspor ke Excel.');return}
+  if(!rows.length){showToast('Belum ada transaksi pada periode ini untuk diekspor ke Excel.','warn');return}
   const storeName=($('storeName')?.value||'').trim()||'BRILink Smart Agent';
   const agentName=($('agent')?.value||'').trim()||'—';
   const agentNo=($('agentNo')?.value||'').trim();
@@ -573,6 +696,7 @@ async function exportReportExcel(){
   a.click();
   a.remove();
   setTimeout(()=>URL.revokeObjectURL(url),1500);
+  showToast('File Excel laporan berhasil diunduh.','success');
 }
 
 async function renderReport(){
@@ -610,36 +734,42 @@ if($('closeReceiptBtn')){$('closeReceiptBtn').onclick=()=>$('receiptPanel')?.cla
 if($('compactPrintToggle')){$('compactPrintToggle').onchange=applyCompactPrintClass}
 if($('backupJsonBtn')){$('backupJsonBtn').onclick=exportBackupJson}
 if($('restoreJsonBtn')&&$('restoreFileInput')){$('restoreJsonBtn').onclick=()=>$('restoreFileInput').click();$('restoreFileInput').onchange=e=>handleRestoreJsonFile(e.target.files?.[0])}
+if($('loadDemoBtn')){$('loadDemoBtn').onclick=loadDemoSampleData}
+if($('clearDemoBtn')){$('clearDemoBtn').onclick=clearDemoSampleData}
 if($('savePassBtn')){$('savePassBtn').onclick=handleSetOrChangePass}
 if($('removePassBtn')){$('removePassBtn').onclick=handleRemovePass}
 if($('lockAppNowBtn')){$('lockAppNowBtn').onclick=handleLockAppNow}
 if($('unlockForm')){$('unlockForm').onsubmit=handleUnlockSubmit}
 if($('unlockSubmitBtn')){$('unlockSubmitBtn').onclick=handleUnlockSubmit}
+if($('toggleRecoveryBtn')){$('toggleRecoveryBtn').onclick=()=>$('recoveryResetBox')?.classList.toggle('hidden')}
+if($('recoveryResetBtn')){$('recoveryResetBtn').onclick=handleRecoveryResetPass}
 if($('resetChecklistBtn')){$('resetChecklistBtn').onclick=resetCompletedCycle}
 $('txCustomer').onchange=async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false)}else{fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'})}};
 $('saveBtn').onclick=save;
 $('printBtn').onclick=()=>triggerPrint('card');
 $('reportPrintBtn').onclick=()=>triggerPrint('report');
 $('reportExcelBtn').onclick=exportReportExcel;
-$('clearBtn').onclick=()=>{if(confirm('Mulai kartu nasabah baru? Checklist kartu yang sedang dibuka tetap tersimpan terkunci pada data nasabah sebelumnya.'))fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});};
+$('clearBtn').onclick=()=>{if(confirm('Mulai kartu nasabah baru? Checklist kartu yang sedang dibuka tetap tersimpan terkunci pada data nasabah sebelumnya.')){fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});showToast('Form dikosongkan untuk nasabah baru.','info')}};
 $('settingsBtn').onclick=()=>{$('settings').classList.toggle('hidden');const c=JSON.parse(localStorage.getItem('brilink-supabase')||'{}');$('sbUrl').value=c.url||'';$('sbKey').value=c.key||''};
 $('settingsClose').onclick=()=>$('settings').classList.add('hidden');
-$('settingsSave').onclick=()=>{const url=$('sbUrl').value.trim(),key=$('sbKey').value.trim();if(url&&!/^https:\/\/.+\.supabase\.co$/.test(url)){alert('URL Supabase harus berupa https://project.supabase.co');return}localStorage.setItem('brilink-supabase',JSON.stringify({url,key}));$('settings').classList.add('hidden');refresh();alert('Pengaturan disimpan di perangkat ini.')};
+$('settingsSave').onclick=()=>{const url=$('sbUrl').value.trim(),key=$('sbKey').value.trim();if(url&&!/^https:\/\/.+\.supabase\.co$/.test(url)){showToast('URL Supabase harus berupa https://project.supabase.co','error');return}localStorage.setItem('brilink-supabase',JSON.stringify({url,key}));$('settings').classList.add('hidden');refresh();showToast('Pengaturan Supabase disimpan di perangkat ini.','success')};
 $('syncBtn').onclick=sync;
 $('rateSave').onclick=saveRates;
 $('txSave').onclick=addTransaction;
 $('txType').onchange=()=>{renderTxDynamicFields();updateSuggestedRates()};
 $('reportPeriod').onchange=renderReport;
 $('reportDate').onchange=renderReport;
-$('txRows').onclick=async e=>{const id=e.target.dataset.txdel;if(id&&confirm('Hapus catatan transaksi ini?')){await del('transactions',id);await renderTransactions();await renderCustomerHistory();await renderReport()}};
+$('txRows').onclick=async e=>{const id=e.target.dataset.txdel;if(id&&confirm('Hapus catatan transaksi ini?')){await del('transactions',id);await renderTransactions();await renderCustomerHistory();await renderReport();showToast('Catatan transaksi dihapus.','info')}};
 $('marks').onclick=e=>{const b=e.target.closest('[data-mark]');if(b)toggleMark(Number(b.dataset.mark))};
-$('savedList').onclick=async e=>{const id=e.target.dataset.load||e.target.dataset.del;if(!id)return;if(e.target.dataset.load){await selectActiveCustomerById(id,true)}else if(confirm('Hapus kartu ini dari perangkat?')){await del('cards',id);await del('outbox',id);if(currentCardId===id)fill({count:'30',theme:'classic'});refresh();fillCustomerOptions();renderCustomerHistory()}};
+$('savedList').onclick=async e=>{const id=e.target.dataset.load||e.target.dataset.del;if(!id)return;if(e.target.dataset.load){await selectActiveCustomerById(id,true)}else if(confirm('Hapus kartu ini dari perangkat?')){await del('cards',id);await del('outbox',id);if(currentCardId===id)fill({count:'30',theme:'classic'});refresh();fillCustomerOptions();renderCustomerHistory();showToast('Kartu nasabah dihapus.','info')}};
 function net(){ $('netStatus').textContent=navigator.onLine?'● Online':'● Offline';refresh()}
 window.addEventListener('online',net);
 window.addEventListener('offline',net);
+['pointerdown','keydown','touchstart'].forEach(evt=>window.addEventListener(evt,resetIdleTimer,{passive:true}));
 (async()=>{
   loadPassConfig();
   updatePassUiState();
+  resetIdleTimer();
   try{lastBackupAt=localStorage.getItem('brilink-last-backup')||''}catch(e){}
   let savedWs='sky';
   try{savedWs=localStorage.getItem('brilink-ws-theme')||'sky'}catch(e){}
