@@ -13,6 +13,9 @@ let checklistExpanded=false;
 let cardFormExpanded=false;
 let lastReceiptHtml='';
 let lastBackupAt='';
+let appPassHash='';
+let appPassEnabled=false;
+let isAppUnlocked=false;
 
 const WORKSPACE_THEMES={
   sky:{name:'Biru Langit',bg:'#cfe3fa',panel:'#e8f2fe',panelBorder:'#9ec2ec',inputBg:'#f7fbff',cardBg:'#eef6ff',accent:'#0b5da8',accentSoft:'#d4e6fc',accentText:'#0d3f73',metricBg:'#dcebfb',headGrad:'linear-gradient(120deg,#073b70,#0877bd)'},
@@ -33,6 +36,102 @@ const TX_META_CONFIG={
 };
 const fields=['storeName','agent','agentNo','address','customer','phone','count','theme','reward','slogan'];
 let db;
+
+async function hashPassword(plain){
+  const text=String(plain||'');
+  if(window.crypto&&window.crypto.subtle){
+    const buf=new TextEncoder().encode('brilink-pass-v039:'+text);
+    const digest=await window.crypto.subtle.digest('SHA-256',buf);
+    return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  let h=2166136261;
+  for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619)}
+  return 'fnv1a_'+(h>>>0).toString(16);
+}
+
+function loadPassConfig(){
+  try{
+    const raw=localStorage.getItem('brilink-app-lock');
+    if(!raw){appPassHash='';appPassEnabled=false;isAppUnlocked=true;return}
+    const cfg=JSON.parse(raw);
+    appPassHash=String(cfg.hash||'');
+    appPassEnabled=Boolean(cfg.enabled&&appPassHash);
+    isAppUnlocked=!appPassEnabled;
+  }catch(e){appPassHash='';appPassEnabled=false;isAppUnlocked=true}
+}
+
+function savePassConfig(enabled,hash){
+  appPassEnabled=Boolean(enabled&&hash);
+  appPassHash=appPassEnabled?String(hash):'';
+  isAppUnlocked=!appPassEnabled;
+  try{localStorage.setItem('brilink-app-lock',JSON.stringify({enabled:appPassEnabled,hash:appPassHash}))}catch(e){}
+  updatePassUiState();
+}
+
+function showLockOverlay(show){
+  const ov=$('lockOverlay');
+  if(!ov)return;
+  ov.classList.toggle('hidden',!show);
+  if(show){
+    if($('unlockPassInput')){$('unlockPassInput').value='';setTimeout(()=>$('unlockPassInput')?.focus(),60)}
+    if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='';
+  }
+}
+
+function updatePassUiState(){
+  const badge=$('passStatusBadge');
+  const btnRemove=$('removePassBtn');
+  const btnLockNow=$('lockAppNowBtn');
+  if(badge){
+    badge.textContent=appPassEnabled?'Kunci Password: AKTIF':'Kunci Password: NONAKTIF';
+    badge.classList.toggle('pass-active',appPassEnabled);
+  }
+  if(btnRemove)btnRemove.classList.toggle('hidden',!appPassEnabled);
+  if(btnLockNow)btnLockNow.classList.toggle('hidden',!appPassEnabled);
+  showLockOverlay(appPassEnabled&&!isAppUnlocked);
+}
+
+async function handleSetOrChangePass(){
+  const p1=($('newPassInput')?.value||'').trim();
+  const p2=($('confirmPassInput')?.value||'').trim();
+  if(p1.length<4){alert('Password minimal 4 karakter.');return}
+  if(p1!==p2){alert('Konfirmasi password tidak sama.');return}
+  const h=await hashPassword(p1);
+  savePassConfig(true,h);
+  isAppUnlocked=true;
+  updatePassUiState();
+  if($('newPassInput'))$('newPassInput').value='';
+  if($('confirmPassInput'))$('confirmPassInput').value='';
+  alert('Password aplikasi berhasil diaktifkan dan disimpan di perangkat ini.');
+}
+
+function handleRemovePass(){
+  if(!appPassEnabled)return;
+  if(!confirm('Nonaktifkan kunci password aplikasi di perangkat ini?'))return;
+  savePassConfig(false,'');
+  alert('Kunci password dinonaktifkan.');
+}
+
+function handleLockAppNow(){
+  if(!appPassEnabled)return;
+  isAppUnlocked=false;
+  updatePassUiState();
+}
+
+async function handleUnlockSubmit(e){
+  if(e)e.preventDefault();
+  if(!appPassEnabled){isAppUnlocked=true;updatePassUiState();return}
+  const entered=($('unlockPassInput')?.value||'').trim();
+  if(!entered){if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Masukkan password terlebih dahulu.';return}
+  const h=await hashPassword(entered);
+  if(h===appPassHash){
+    isAppUnlocked=true;
+    updatePassUiState();
+  }else{
+    if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='Password salah. Silakan coba lagi.';
+    if($('unlockPassInput')){$('unlockPassInput').select()}
+  }
+}
 
 function formatTxDetail(t){if(!t)return '';if(t.detailText)return t.detailText;const p=[t.detailPrimary,t.detailSecondary].filter(Boolean);return p.join(' · ')}
 function renderTxDynamicFields(){const type=$('txType')?.value||'Transfer';const cfg=TX_META_CONFIG[type]||TX_META_CONFIG['Lainnya'];const box=$('txDynamicFields');if(!box)return;const f1=cfg.type1==='select'?`<select id="txDetail1">${cfg.options1.map(o=>`<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`:`<input id="txDetail1" type="text" placeholder="${esc(cfg.placeholder1||'')}">`;box.innerHTML=`<div class="field"><label for="txDetail1">${esc(cfg.label1)}</label>${f1}</div><div class="field"><label for="txDetail2">${esc(cfg.label2)}</label><input id="txDetail2" type="text" placeholder="${esc(cfg.placeholder2||'')}"></div>`}
@@ -233,7 +332,7 @@ async function sync(){
 
 async function exportBackupJson(){
   const nowIso=new Date().toISOString();
-  const payload={app:'BRILink Smart Agent',version:'0.3.8',exportedAt:nowIso,cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates'),outbox:await all('outbox')};
+  const payload={app:'BRILink Smart Agent',version:'0.3.9',exportedAt:nowIso,cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates'),outbox:await all('outbox')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -511,6 +610,11 @@ if($('closeReceiptBtn')){$('closeReceiptBtn').onclick=()=>$('receiptPanel')?.cla
 if($('compactPrintToggle')){$('compactPrintToggle').onchange=applyCompactPrintClass}
 if($('backupJsonBtn')){$('backupJsonBtn').onclick=exportBackupJson}
 if($('restoreJsonBtn')&&$('restoreFileInput')){$('restoreJsonBtn').onclick=()=>$('restoreFileInput').click();$('restoreFileInput').onchange=e=>handleRestoreJsonFile(e.target.files?.[0])}
+if($('savePassBtn')){$('savePassBtn').onclick=handleSetOrChangePass}
+if($('removePassBtn')){$('removePassBtn').onclick=handleRemovePass}
+if($('lockAppNowBtn')){$('lockAppNowBtn').onclick=handleLockAppNow}
+if($('unlockForm')){$('unlockForm').onsubmit=handleUnlockSubmit}
+if($('unlockSubmitBtn')){$('unlockSubmitBtn').onclick=handleUnlockSubmit}
 if($('resetChecklistBtn')){$('resetChecklistBtn').onclick=resetCompletedCycle}
 $('txCustomer').onchange=async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false)}else{fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'})}};
 $('saveBtn').onclick=save;
@@ -534,6 +638,8 @@ function net(){ $('netStatus').textContent=navigator.onLine?'● Online':'● Of
 window.addEventListener('online',net);
 window.addEventListener('offline',net);
 (async()=>{
+  loadPassConfig();
+  updatePassUiState();
   try{lastBackupAt=localStorage.getItem('brilink-last-backup')||''}catch(e){}
   let savedWs='sky';
   try{savedWs=localStorage.getItem('brilink-ws-theme')||'sky'}catch(e){}
