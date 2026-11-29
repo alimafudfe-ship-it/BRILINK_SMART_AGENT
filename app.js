@@ -774,9 +774,9 @@ function handleDelegatedClick(e){
   if(target.closest('#reportPrintBtn')){triggerPrint('report');return}
   if(target.closest('#clearBtn')){
     setCardFormExpanded(true);
-    fill({storeName:$('storeName')?.value||'',agent:$('agent')?.value||'',agentNo:$('agentNo')?.value||'',address:$('address')?.value||'',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
-    $('customer')?.focus();
-    showToast('Form kosong siap diisi data nasabah baru.','info');
+    fill({storeName:'',agent:'',agentNo:'',address:'',customer:'',phone:'',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
+    $('storeName')?.focus();
+    showToast('Form baru dikosongkan. Isi identitas toko dan agen sesuai kebutuhan.','info');
     return;
   }
   if(target.closest('#rateSave')){saveRates();return}
@@ -802,7 +802,7 @@ function handleDelegatedClick(e){
     const id=delBtn.dataset.del;
     if(id&&confirm('Hapus kartu nasabah ini dari perangkat?')){
       del('cards',id).then(async()=>{
-        if(currentCardId===id)fill({storeName:$('storeName')?.value||'',agent:$('agent')?.value||'',agentNo:$('agentNo')?.value||'',address:$('address')?.value||'',count:'30',theme:'classic'});
+        if(currentCardId===id)fill({storeName:'',agent:'',agentNo:'',address:'',customer:'',phone:'',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
         await refresh();await fillCustomerOptions();await renderCustomerHistory();
       });
     }
