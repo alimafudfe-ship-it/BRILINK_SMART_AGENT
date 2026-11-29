@@ -862,8 +862,18 @@ async function bootApp(){
   try{
     await openDB();
     await seedInitialSampleData();
-    // Remove only the built-in demonstration transactions, preserving user transactions.
-    for(const sampleId of ['sample-tx-01','sample-tx-02','sample-tx-03']) await del('transactions',sampleId);
+    // Purge the three known demo transactions by their exact identifying fields.
+    // These records previously had generated IDs, so deleting by guessed IDs did not work.
+    const demoTxMatchers=[
+      {customerName:'Dewi Lestari',date:'2026-11-29',type:'Pembelian pulsa / token',amount:100000,adminFee:2000,commission:1500},
+      {customerName:'Ahmad Fauzi',date:'2026-11-29',type:'Top up e-wallet',amount:250000,adminFee:2500,commission:1500},
+      {customerName:'Siti Aminah',date:'2026-11-29',type:'Transfer',amount:1500000,adminFee:6500,commission:3000}
+    ];
+    const storedTxs=await all('transactions');
+    for(const demo of demoTxMatchers){
+      const match=storedTxs.find(t=>t.customerName===demo.customerName&&t.date===demo.date&&t.type===demo.type&&Number(t.amount)===demo.amount&&Number(t.adminFee)===demo.adminFee&&Number(t.commission)===demo.commission);
+      if(match)await del('transactions',match.id);
+    }
     setRightTab('all');
     await initFinance();
     await selectActiveCustomerById('sample-card-02',false);
