@@ -6,7 +6,7 @@ const DB_NAME='brilink-smart-agent-v044';
 const LOCK_STORAGE_KEY='brilink-v044-trial-lock';
 
 let currentCardId=null;
-let cardFormMode='new'; // 'new' or 'edit'
+let cardFormMode='new';
 let checkedMarks=[];
 let activeRightTab='all';
 let cardSearchQuery='';
@@ -17,6 +17,7 @@ let currentWorkspaceTheme='sky';
 let checklistExpanded=false;
 let cardFormExpanded=true;
 let lastReceiptHtml='';
+let lastReceiptContext=null;
 let appPassHash='';
 let appRecoveryHash='';
 let appPassEnabled=false;
@@ -507,7 +508,6 @@ async function save(){
     const item={...v,id,checkedMarks:mergedMarks,completedCycles:Number(old?.completedCycles)||0,isSample:false,updatedAt:Date.now()};
     await put('cards',item);
     const savedName=v.customer;
-    // Automatically reset form to "Tambah Nasabah Baru" while keeping store/agent info
     resetFormForNextNewCustomer(true);
     await refresh();
     await fillCustomerOptions(id);
@@ -587,14 +587,73 @@ async function saveRates(){
   showToast('Tarif komisi & biaya admin tersimpan.','success');
 }
 
+function calcCustomerTotalCost(item){
+  return (Number(item?.amount)||0)+(Number(item?.adminFee)||0)+(Number(item?.commission)||0);
+}
+
+function normalizeWaPhone(rawPhone){
+  const digits=String(rawPhone||'').replace(/\D/g,'');
+  if(!digits)return '';
+  if(digits.startsWith('62'))return digits;
+  if(digits.startsWith('0'))return '62'+digits.slice(1);
+  if(digits.startsWith('8'))return '62'+digits;
+  return digits;
+}
+
+function buildReceiptWaText(ctx){
+  const {item,storeName,agentName,agentNo,address,markResult}=ctx;
+  const det=formatTxDetail(item);
+  const amt=Number(item.amount)||0;
+  const adm=Number(item.adminFee)||0;
+  const com=Number(item.commission)||0;
+  const totalBiaya=amt+adm+com;
+  const lines=[
+    `*BUKTI CATATAN TRANSAKSI*`,
+    `*${storeName}*`,
+    `Agen: ${agentName}${agentNo?` (${agentNo})`:''}`,
+    ...(address?[address]:[]),
+    `Tanggal: ${item.date}`,
+    `--------------------------------`,
+    `Nasabah: *${item.customerName||'—'}*`,
+    `Jenis: ${item.type}`,
+    ...(det?[`Tujuan / Ket.: ${det}`]:[]),
+    `Nominal: ${money(amt)}`,
+    `Biaya Admin: ${money(adm)}`,
+    `Komisi Agen: ${money(com)}`,
+    `*Total Biaya: ${money(totalBiaya)}*`,
+    ...(markResult?[ `Progres Kartu: ${markResult.total}/${markResult.max}` ]:[]),
+    `--------------------------------`,
+    `_Catatan transaksi agen (bukan struk resmi bank)._`
+  ];
+  return lines.join('
+');
+}
+
+function sendReceiptViaWa(){
+  if(!lastReceiptContext){showToast('Belum ada bukti transaksi yang dibuat.','warn');return}
+  const text=buildReceiptWaText(lastReceiptContext);
+  const encoded=encodeURIComponent(text);
+  const phoneWa=normalizeWaPhone(lastReceiptContext.phone);
+  const url=phoneWa?`https://wa.me/${phoneWa}?text=${encoded}`:`https://api.whatsapp.com/send?text=${encoded}`;
+  if(!phoneWa){
+    showToast('Nomor HP nasabah kosong — membuka WhatsApp agar Anda bisa memilih kontak tujuan.','info',3800);
+  }
+  window.open(url,'_blank','noopener,noreferrer');
+}
+
 function buildReceiptHtml(item,card,markResult){
   const storeName=($('storeName')?.value||'').trim()||card.storeName||'BRILink Smart Agent';
   const agentName=($('agent')?.value||'').trim()||card.agent||'—';
   const agentNo=($('agentNo')?.value||'').trim()||card.agentNo||'';
   const address=($('address')?.value||'').trim()||card.address||'';
+  const phone=card.phone||($('phone')?.value||'').trim()||'';
+  lastReceiptContext={item,card,markResult,storeName,agentName,agentNo,address,phone};
   const det=formatTxDetail(item);
-  const totalBayar=(Number(item.amount)||0)+(Number(item.adminFee)||0);
-  return `<div class="receipt-box"><div class="receipt-head"><strong>${esc(storeName)}</strong><small>Agen: ${esc(agentName)}${agentNo?` (${esc(agentNo)})`:''}</small>${address?`<small>${esc(address)}</small>`:''}<small>Bukti Catatan Transaksi · ${esc(item.date)}</small></div><div class="receipt-rows"><div><span>Nasabah</span><b>${esc(item.customerName||'—')}</b></div><div><span>Jenis</span><b>${esc(item.type)}</b></div>${det?`<div><span>Tujuan / Ket.</span><b>${esc(det)}</b></div>`:''}<div><span>Nominal</span><b>${money(item.amount)}</b></div><div><span>Biaya Admin</span><b>${money(item.adminFee)}</b></div><div class="receipt-total"><span>Total Nasabah</span><b>${money(totalBayar)}</b></div><div><span>Komisi Agen</span><b>${money(item.commission)}</b></div><div><span>Progres Kartu</span><b>${markResult?`${markResult.total}/${markResult.max}`:'—'}</b></div></div><p class="receipt-foot">Dokumen catatan transaksi agen. Bukan struk resmi bank.</p></div>`;
+  const amt=Number(item.amount)||0;
+  const adm=Number(item.adminFee)||0;
+  const com=Number(item.commission)||0;
+  const totalBiaya=amt+adm+com;
+  return `<div class="receipt-box"><div class="receipt-head"><strong>${esc(storeName)}</strong><small>Agen: ${esc(agentName)}${agentNo?` (${esc(agentNo)})`:''}</small>${address?`<small>${esc(address)}</small>`:''}<small>Bukti Catatan Transaksi · ${esc(item.date)}</small></div><div class="receipt-rows"><div><span>Nasabah</span><b>${esc(item.customerName||'—')}</b></div><div><span>Jenis</span><b>${esc(item.type)}</b></div>${det?`<div><span>Tujuan / Ket.</span><b>${esc(det)}</b></div>`:''}<div><span>Nominal</span><b>${money(amt)}</b></div><div><span>Biaya Admin</span><b>${money(adm)}</b></div><div><span>Komisi Agen</span><b>${money(com)}</b></div><div class="receipt-total"><span>Total Biaya</span><b>${money(totalBiaya)}</b></div><div><span>Progres Kartu</span><b>${markResult?`${markResult.total}/${markResult.max}`:'—'}</b></div></div><p class="receipt-foot">Dokumen catatan transaksi agen. Bukan struk resmi bank.</p></div>`;
 }
 
 function showReceiptPreview(html){
@@ -635,7 +694,7 @@ async function addTransaction(){
     if(!Number.isFinite(adminFee)||adminFee<0){showToast('Biaya admin harus berupa angka 0 atau lebih.','error');return}
     const card=await getOne('cards',customerId);
     if(!card){showToast('Data nasabah tidak ditemukan.','error');return}
-    if(currentCardId!==customerId){fill(card)}
+    if(currentCardId!==customerId){fill(card,'edit')}
     const detailText=[detailPrimary,detailSecondary].filter(Boolean).join(' · ');
     const item={id:genId('tx'),customerId,customerName:card.customer||'',type,detailPrimary,detailSecondary,detailText,date,amount,adminFee,commission,createdAt:Date.now()};
     await put('transactions',item);
@@ -672,7 +731,7 @@ async function renderTransactions(){
     return true;
   });
   $('txCount').textContent=rows.length===allRows.length?`${allRows.length} transaksi`:`${rows.length} dari ${allRows.length} transaksi`;
-  $('txRows').innerHTML=rows.length?rows.slice(0,100).map(t=>{const det=formatTxDetail(t);const adm=Number(t.adminFee)||0;return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det?`<small class="tx-sub">${esc(det)}</small>`:''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(adm)}</td><td class="num"><b>${money(t.commission)}</b></td><td><button type="button" class="mini-danger" data-txdel="${t.id}">Hapus</button></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">Belum ada transaksi yang sesuai filter.</td></tr>';
+  $('txRows').innerHTML=rows.length?rows.slice(0,100).map(t=>{const det=formatTxDetail(t);const adm=Number(t.adminFee)||0;const com=Number(t.commission)||0;const tot=calcCustomerTotalCost(t);return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det?`<small class="tx-sub">${esc(det)}</small>`:''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(adm)}</td><td class="num">${money(com)}</td><td class="num"><b>${money(tot)}</b></td><td><button type="button" class="mini-danger" data-txdel="${t.id}">Hapus</button></td></tr>`}).join(''):'<tr><td colspan="8" class="empty">Belum ada transaksi yang sesuai filter.</td></tr>';
 }
 
 async function renderCustomerHistory(){
@@ -687,7 +746,7 @@ async function renderCustomerHistory(){
   const cycles=Number(card.completedCycles)||0;
   titleEl.textContent=`Riwayat Transaksi: ${card.customer||'Nasabah'} (${rows.length}x${cycles>0?` · ${cycles} siklus selesai`:''})`;
   box.classList.remove('hidden');
-  bodyEl.innerHTML=rows.length?rows.slice(0,30).map(t=>{const det=formatTxDetail(t);return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.type)}</strong>${det?`<small class="tx-sub">${esc(det)}</small>`:''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(t.adminFee||0)}</td><td class="num"><b>${money(t.commission)}</b></td></tr>`}).join(''):'<tr><td colspan="5" class="empty">Belum ada transaksi tercatat untuk nasabah ini.</td></tr>';
+  bodyEl.innerHTML=rows.length?rows.slice(0,30).map(t=>{const det=formatTxDetail(t);const tot=calcCustomerTotalCost(t);return `<tr><td>${esc(t.date)}</td><td><strong>${esc(t.type)}</strong>${det?`<small class="tx-sub">${esc(det)}</small>`:''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(t.adminFee||0)}</td><td class="num">${money(t.commission||0)}</td><td class="num"><b>${money(tot)}</b></td></tr>`}).join(''):'<tr><td colspan="6" class="empty">Belum ada transaksi tercatat untuk nasabah ini.</td></tr>';
 }
 
 function dateKey(d){return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`}
@@ -713,12 +772,12 @@ async function renderReport(){
   for(const t of rows){const k=t.type;groups[k]??={count:0,commission:0,adminFee:0,amount:0};groups[k].count++;groups[k].amount+=Number(t.amount)||0;groups[k].adminFee+=Number(t.adminFee)||0;groups[k].commission+=Number(t.commission)||0}
   $('reportByType').innerHTML=Object.keys(groups).length?Object.entries(groups).map(([k,v])=>`<tr><td>${esc(k)}</td><td class="num">${v.count}</td><td class="num">${money(v.amount)}</td><td class="num">${money(v.adminFee)}</td><td class="num"><b>${money(v.commission)}</b></td></tr>`).join(''):'<tr><td colspan="5" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
   const details=rows.slice().sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.createdAt-b.createdAt);
-  $('reportDetails').innerHTML=details.length?details.map(t=>{const det=formatTxDetail(t);return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det?`<small class="tx-sub">${esc(det)}</small>`:''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(t.adminFee||0)}</td><td class="num"><b>${money(t.commission)}</b></td></tr>`}).join(''):'<tr><td colspan="6" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
+  $('reportDetails').innerHTML=details.length?details.map(t=>{const det=formatTxDetail(t);const tot=calcCustomerTotalCost(t);return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det?`<small class="tx-sub">${esc(det)}</small>`:''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(t.adminFee||0)}</td><td class="num">${money(t.commission||0)}</td><td class="num"><b>${money(tot)}</b></td></tr>`}).join(''):'<tr><td colspan="7" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
   updateReportPrintHeader();
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.5.0',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.5.1',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -737,15 +796,16 @@ async function exportExcelCsv(){
   const cards=await all('cards');
   const cardById=Object.fromEntries(cards.map(c=>[c.id,c]));
   const lines=[];
-  lines.push(['Tanggal','Nasabah','No HP','Jenis Transaksi','Tujuan / Keterangan','Nominal (Rp)','Biaya Admin (Rp)','Komisi Agen (Rp)','Total Nasabah (Rp)'].map(csvCell).join(';'));
+  lines.push(['Tanggal','Nasabah','No HP','Jenis Transaksi','Tujuan / Keterangan','Nominal (Rp)','Biaya Admin (Rp)','Komisi Agen (Rp)','Total Biaya Nasabah (Rp)'].map(csvCell).join(';'));
   for(const t of txs){
     const c=cardById[t.customerId]||{};
     const amt=Number(t.amount)||0;
     const adm=Number(t.adminFee)||0;
     const com=Number(t.commission)||0;
-    lines.push([t.date||'',t.customerName||c.customer||'',c.phone||'',t.type||'',formatTxDetail(t),amt,adm,com,amt+adm].map(csvCell).join(';'));
+    lines.push([t.date||'',t.customerName||c.customer||'',c.phone||'',t.type||'',formatTxDetail(t),amt,adm,com,amt+adm+com].map(csvCell).join(';'));
   }
-  const csvContent='﻿'+lines.join('\n');
+  const csvContent='﻿'+lines.join('
+');
   const blob=new Blob([csvContent],{type:'text/csv;charset=utf-8;'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -777,7 +837,7 @@ async function importData(e){
     currentCardId=incomingCards[0]?.id||null;
     await initFinance();
     await refresh();
-    if(currentCardId){const first=await getOne('cards',currentCardId);if(first)fill(first)}
+    if(currentCardId){const first=await getOne('cards',currentCardId);if(first)fill(first,'edit')}
     showToast('Data berhasil dipulihkan dari backup JSON.','success',4000);
   }catch(err){showToast('Gagal membaca file backup: '+err.message,'error',4500)}
 }
@@ -796,6 +856,7 @@ function handleDelegatedClick(e){
   if(target.closest('#toggleChecklistBtn')){setChecklistExpanded(!checklistExpanded);return}
   if(target.closest('#clearCardSearch')){cardSearchQuery='';if($('cardSearch'))$('cardSearch').value='';refresh();return}
   if(target.closest('#txFilterReset')){txSearchQuery='';txTypeFilter='ALL';txDateFilter='';if($('txSearch'))$('txSearch').value='';if($('txFilterType'))$('txFilterType').value='ALL';if($('txFilterDate'))$('txFilterDate').value='';renderTransactions();return}
+  if(target.closest('#sendWaReceiptBtn')){sendReceiptViaWa();return}
   if(target.closest('#printReceiptBtn')){printReceipt();return}
   if(target.closest('#closeReceiptBtn')){$('receiptPanel')?.classList.add('hidden');return}
   if(target.closest('#exportBtn')){exportData();return}
@@ -849,7 +910,7 @@ function handleDelegatedClick(e){
     const id=delBtn.dataset.del;
     if(id&&confirm('Hapus kartu nasabah ini dari perangkat?')){
       del('cards',id).then(async()=>{
-        if(currentCardId===id)fill({storeName:'',agent:'',agentNo:'',address:'',customer:'',phone:'',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
+        if(currentCardId===id)resetFormForNextNewCustomer(true);
         await refresh();await fillCustomerOptions();await renderCustomerHistory();
       });
     }
@@ -868,7 +929,7 @@ function bindEvents(){
   if($('compactPrintToggle')){$('compactPrintToggle').addEventListener('change',applyCompactPrintClass)}
   if($('importInput')){$('importInput').addEventListener('change',importData)}
   if($('unlockForm')){$('unlockForm').addEventListener('submit',handleUnlockSubmit)}
-  if($('txCustomer')){$('txCustomer').addEventListener('change',async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false)}else{fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'})}})}
+  if($('txCustomer')){$('txCustomer').addEventListener('change',async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false,'edit')}else{resetFormForNextNewCustomer(true)}})}
   if($('txType')){$('txType').addEventListener('change',()=>{renderTxDynamicFields();updateSuggestedRates()})}
   if($('reportPeriod')){$('reportPeriod').addEventListener('change',renderReport)}
   if($('reportDate')){$('reportDate').addEventListener('change',renderReport)}
