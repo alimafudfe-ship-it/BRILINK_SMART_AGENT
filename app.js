@@ -467,28 +467,21 @@ async function save(){
   }catch(err){showToast('Gagal menyimpan kartu: '+(err?.message||err),'error',4500)}
 }
 
-async function seedInitialSampleData(){
-  const existingCards=await all('cards');
-  if(existingCards.length>0)return;
-  const today=localToday();
-  const sampleCards=[
-    {id:'sample-card-01',storeName:'Toko Berkah Mandiri',agent:'Budi Santoso',agentNo:'BRI-108',address:'Jl. Raya Pondok Cabe No. 12',customer:'Siti Aminah',phone:'081234567890',count:'10',theme:'classic',reward:'Gratis 1x biaya admin transfer s.d. Rp6.500',slogan:'Terima kasih telah menjadi nasabah kami',checkedMarks:[1,2,3,4,5,6,7,8,9,10],completedCycles:1,isSample:true,updatedAt:Date.now()-300000},
-    {id:'sample-card-02',storeName:'Toko Berkah Mandiri',agent:'Budi Santoso',agentNo:'BRI-108',address:'Jl. Raya Pondok Cabe No. 12',customer:'Ahmad Fauzi',phone:'085711223344',count:'30',theme:'modern',reward:'Kumpulkan 30 transaksi gratis voucher belanja Rp15.000',slogan:'Cepat, aman & terpercaya',checkedMarks:[1,2,3],completedCycles:0,isSample:true,updatedAt:Date.now()-200000},
-    {id:'sample-card-03',storeName:'Toko Berkah Mandiri',agent:'Budi Santoso',agentNo:'BRI-108',address:'Jl. Raya Pondok Cabe No. 12',customer:'Dewi Lestari',phone:'081399887766',count:'20',theme:'gold',reward:'Gratis 1x top up e-wallet Rp25.000 setelah 20 transaksi',slogan:'Melayani dengan ramah setiap hari',checkedMarks:[1,2],completedCycles:0,isSample:true,updatedAt:Date.now()-100000}
-  ];
-  const sampleRates=[
-    {type:'Transfer',commission:3000,adminFee:6500},
-    {type:'Tarik tunai',commission:2500,adminFee:5000},
-    {type:'Setor tunai',commission:2500,adminFee:5000},
-    {type:'Pembayaran tagihan',commission:2000,adminFee:3500},
-    {type:'Pembelian pulsa / token',commission:1500,adminFee:2000},
-    {type:'Top up e-wallet',commission:1500,adminFee:2500},
-    {type:'Lainnya',commission:1000,adminFee:2000}
-  ];
-  const sampleTxs=[];
-  for(const c of sampleCards)await put('cards',c);
-  for(const r of sampleRates)await put('rates',r);
-  for(const t of sampleTxs)await put('transactions',t);
+async function purgeAllDemoData(){
+  const demoCardIds=['sample-card-01','sample-card-02','sample-card-03'];
+  const demoNames=['Siti Aminah','Ahmad Fauzi','Dewi Lestari'];
+  const cards=await all('cards');
+  for(const c of cards){
+    if(c.isSample||demoCardIds.includes(c.id)||(demoNames.includes(c.customer)&&c.storeName==='Toko Berkah Mandiri'&&c.agent==='Budi Santoso')){
+      await del('cards',c.id);
+    }
+  }
+  const txs=await all('transactions');
+  for(const t of txs){
+    if(String(t.id||'').startsWith('sample-tx-')||demoCardIds.includes(t.customerId)||demoNames.includes(t.customerName)){
+      await del('transactions',t.id);
+    }
+  }
 }
 
 const TX_TYPES=['Transfer','Tarik tunai','Setor tunai','Pembayaran tagihan','Pembelian pulsa / token','Top up e-wallet','Lainnya'];
@@ -676,7 +669,7 @@ async function renderReport(){
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.4.4',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.4.9',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -861,22 +854,15 @@ async function bootApp(){
   checkRealConnection();
   try{
     await openDB();
-    await seedInitialSampleData();
-    // Purge the three known demo transactions by their exact identifying fields.
-    // These records previously had generated IDs, so deleting by guessed IDs did not work.
-    const demoTxMatchers=[
-      {customerName:'Dewi Lestari',date:'2026-11-29',type:'Pembelian pulsa / token',amount:100000,adminFee:2000,commission:1500},
-      {customerName:'Ahmad Fauzi',date:'2026-11-29',type:'Top up e-wallet',amount:250000,adminFee:2500,commission:1500},
-      {customerName:'Siti Aminah',date:'2026-11-29',type:'Transfer',amount:1500000,adminFee:6500,commission:3000}
-    ];
-    const storedTxs=await all('transactions');
-    for(const demo of demoTxMatchers){
-      const match=storedTxs.find(t=>t.customerName===demo.customerName&&t.date===demo.date&&t.type===demo.type&&Number(t.amount)===demo.amount&&Number(t.adminFee)===demo.adminFee&&Number(t.commission)===demo.commission);
-      if(match)await del('transactions',match.id);
-    }
+    await purgeAllDemoData();
     setRightTab('all');
     await initFinance();
-    await selectActiveCustomerById('sample-card-02',false);
+    const remainingCards=(await all('cards')).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+    if(remainingCards.length>0){
+      await selectActiveCustomerById(remainingCards[0].id,false);
+    }else{
+      fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
+    }
     await refresh();
   }catch(err){
     console.error('Boot error:',err);
