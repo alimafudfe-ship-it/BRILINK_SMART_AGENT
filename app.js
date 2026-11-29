@@ -2,8 +2,8 @@ const $=id=>document.getElementById(id);
 const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const TRIAL_MAX_CUSTOMERS=10;
 const ACTIVATION_WA='085697834766';
-const DB_NAME='brilink-smart-agent-v040';
-const LOCK_STORAGE_KEY='brilink-v040-trial-lock';
+const DB_NAME='brilink-smart-agent-v042';
+const LOCK_STORAGE_KEY='brilink-v042-trial-lock';
 
 let currentCardId=null;
 let checkedMarks=[];
@@ -14,7 +14,7 @@ let txTypeFilter='ALL';
 let txDateFilter='';
 let currentWorkspaceTheme='sky';
 let checklistExpanded=false;
-let cardFormExpanded=false;
+let cardFormExpanded=true;
 let lastReceiptHtml='';
 let appPassHash='';
 let appRecoveryHash='';
@@ -24,6 +24,11 @@ let autoLockMinutes=0;
 let idleTimerId=null;
 let trialLimitLocked=false;
 let trialLockReason='';
+
+function genId(prefix='id'){
+  try{if(window.crypto&&typeof window.crypto.randomUUID==='function')return window.crypto.randomUUID()}catch(e){}
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2,9)}`;
+}
 
 const WORKSPACE_THEMES={
   sky:{name:'Biru Langit',bg:'#cfe3fa',panel:'#e8f2fe',panelBorder:'#9ec2ec',inputBg:'#f7fbff',cardBg:'#eef6ff',accent:'#0b5da8',accentSoft:'#d4e6fc',accentText:'#0d3f73',metricBg:'#dcebfb',headGrad:'linear-gradient(120deg,#073b70,#0877bd)'},
@@ -43,11 +48,8 @@ const TX_META_CONFIG={
   'Lainnya':{label1:'Kategori keperluan',type1:'text',placeholder1:'Contoh: Kirim paket / administrasi',label2:'Nomor referensi / keterangan',placeholder2:'Nomor referensi / catatan'}
 };
 const fields=['storeName','agent','agentNo','address','customer','phone','count','theme','reward','slogan'];
-let db;
-
-function isSampleCustomer(obj){
-  return Boolean(obj&&(obj.isSample||String(obj.id||'').startsWith('sample-')));
-}
+let db=null;
+const memFallback={cards:[],transactions:[],rates:[]};
 
 function showToast(msg,type='info',ms=3600){
   const host=$('toastContainer');
@@ -60,13 +62,15 @@ function showToast(msg,type='info',ms=3600){
   setTimeout(()=>{item.classList.remove('show');setTimeout(()=>item.remove(),260)},ms);
 }
 
-async function hashSecret(plain,salt='brilink-v040'){
+async function hashSecret(plain,salt='brilink-v042'){
   const text=String(plain||'');
-  if(window.crypto&&window.crypto.subtle){
-    const buf=new TextEncoder().encode(`${salt}:${text}`);
-    const digest=await window.crypto.subtle.digest('SHA-256',buf);
-    return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
-  }
+  try{
+    if(window.crypto&&window.crypto.subtle){
+      const buf=new TextEncoder().encode(`${salt}:${text}`);
+      const digest=await window.crypto.subtle.digest('SHA-256',buf);
+      return Array.from(new Uint8Array(digest)).map(b=>b.toString(16).padStart(2,'0')).join('');
+    }
+  }catch(e){}
   let h=2166136261;
   for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619)}
   return 'fnv1a_'+(h>>>0).toString(16);
@@ -147,8 +151,6 @@ function updateLockUi(){
   const trialBanner=$('trialLimitBanner');
   const passTitle=$('lockTitle');
   const passDesc=$('lockPassDesc');
-  const passFieldsBox=$('passUnlockFields');
-  const passActionsBox=$('passUnlockActions');
 
   if(shouldLock){
     if(trialLimitLocked){
@@ -160,14 +162,10 @@ function updateLockUi(){
       }
       if(passTitle)passTitle.textContent='Aplikasi Terkunci — Aktivasi Lisensi';
       if(passDesc)passDesc.innerHTML=`Anda telah memasukkan <strong>${TRIAL_MAX_CUSTOMERS} nama nasabah</strong>. Untuk melanjutkan penggunaan aplikasi, silakan hubungi / minta password ke nomor <strong>${ACTIVATION_WA}</strong> lalu masukkan password di bawah ini.`;
-      if(passFieldsBox)passFieldsBox.classList.remove('hidden');
-      if(passActionsBox)passActionsBox.classList.remove('hidden');
     }else{
       if(trialBanner)trialBanner.classList.add('hidden');
       if(passTitle)passTitle.textContent='Kunci Aplikasi';
       if(passDesc)passDesc.innerHTML='Masukkan password untuk membuka <strong>BRILink Smart Agent</strong>.';
-      if(passFieldsBox)passFieldsBox.classList.remove('hidden');
-      if(passActionsBox)passActionsBox.classList.remove('hidden');
     }
     if($('unlockPassInput')){$('unlockPassInput').value='';setTimeout(()=>$('unlockPassInput')?.focus(),60)}
     if($('unlockErrorMsg'))$('unlockErrorMsg').textContent='';
@@ -271,15 +269,56 @@ function applyWorkspaceTheme(themeKey){const t=WORKSPACE_THEMES[themeKey]||WORKS
 function setChecklistExpanded(expanded,forceForPrint=false){checklistExpanded=Boolean(expanded);const box=$('checklistCollapseBox');const btn=$('toggleChecklistBtn');if(box){const shouldShow=checklistExpanded||forceForPrint;box.classList.toggle('checklist-hidden',!shouldShow)}if(btn){btn.textContent=checklistExpanded?'Sembunyikan kotak checklist':'Tampilkan kotak checklist';btn.setAttribute('aria-expanded',String(checklistExpanded))}}
 function setCardFormExpanded(expanded){cardFormExpanded=Boolean(expanded);const box=$('cardFormCollapseBox');const btn=$('toggleCardFormBtn');if(box){box.classList.toggle('card-form-hidden',!cardFormExpanded)}if(btn){btn.textContent=cardFormExpanded?'Sembunyikan form':'Tampilkan form data kartu nasabah';btn.setAttribute('aria-expanded',String(cardFormExpanded))}}
 
-function openDB(){return new Promise((resolve,reject)=>{const r=indexedDB.open(DB_NAME,1);r.onupgradeneeded=()=>{const d=r.result;if(!d.objectStoreNames.contains('cards'))d.createObjectStore('cards',{keyPath:'id'});if(!d.objectStoreNames.contains('transactions'))d.createObjectStore('transactions',{keyPath:'id'});if(!d.objectStoreNames.contains('rates'))d.createObjectStore('rates',{keyPath:'type'});};r.onsuccess=()=>{db=r.result;resolve(db)};r.onerror=()=>reject(r.error)})}
+function openDB(){
+  return new Promise((resolve)=>{
+    if(!window.indexedDB){resolve(null);return}
+    const r=indexedDB.open(DB_NAME,1);
+    r.onupgradeneeded=()=>{
+      const d=r.result;
+      if(!d.objectStoreNames.contains('cards'))d.createObjectStore('cards',{keyPath:'id'});
+      if(!d.objectStoreNames.contains('transactions'))d.createObjectStore('transactions',{keyPath:'id'});
+      if(!d.objectStoreNames.contains('rates'))d.createObjectStore('rates',{keyPath:'type'});
+    };
+    r.onsuccess=()=>{db=r.result;resolve(db)};
+    r.onerror=()=>{console.warn('IndexedDB fallback:',r.error);resolve(null)};
+  });
+}
 function store(name,mode='readonly'){return db.transaction(name,mode).objectStore(name)}
 function req(r){return new Promise((a,b)=>{r.onsuccess=()=>a(r.result);r.onerror=()=>b(r.error)})}
-async function all(name){return req(store(name).getAll())}
-async function put(name,v){return req(store(name,'readwrite').put(v))}
-async function del(name,id){return req(store(name,'readwrite').delete(id))}
-async function clearStore(name){return req(store(name,'readwrite').clear())}
+async function all(name){
+  if(!db)return memFallback[name].slice();
+  return req(store(name).getAll());
+}
+async function getOne(name,key){
+  if(!db){
+    const pk=name==='rates'?'type':'id';
+    return memFallback[name].find(x=>x[pk]===key)||null;
+  }
+  return req(store(name).get(key));
+}
+async function put(name,v){
+  if(!db){
+    const pk=name==='rates'?'type':'id';
+    const idx=memFallback[name].findIndex(x=>x[pk]===v[pk]);
+    if(idx>=0)memFallback[name][idx]=v;else memFallback[name].push(v);
+    return v[pk];
+  }
+  return req(store(name,'readwrite').put(v));
+}
+async function del(name,id){
+  if(!db){
+    const pk=name==='rates'?'type':'id';
+    memFallback[name]=memFallback[name].filter(x=>x[pk]!==id);
+    return;
+  }
+  return req(store(name,'readwrite').delete(id));
+}
+async function clearStore(name){
+  if(!db){memFallback[name]=[];return}
+  return req(store(name,'readwrite').clear());
+}
 
-function values(){const result={};for(const k of fields){const el=document.getElementById(k);if(!el)throw new Error('Kolom tidak ditemukan: '+k);result[k]=String(el.value??'').trim()}return result}
+function values(){const result={};for(const k of fields){const el=document.getElementById(k);result[k]=el?String(el.value??'').trim():''}return result}
 function setRightTab(tab){const allowed=['all','cards','rates','transactions','report'];activeRightTab=allowed.includes(tab)?tab:'all';document.querySelectorAll('[data-right-tab]').forEach(btn=>{const isActive=btn.dataset.rightTab===activeRightTab;btn.classList.toggle('active',isActive);btn.setAttribute('aria-pressed',String(isActive))});const panels={cards:$('savedCardsPanel'),rates:$('commissionPanel'),transactions:$('transactionPanel'),report:$('reportPanel')};Object.entries(panels).forEach(([key,el])=>{if(!el)return;if(activeRightTab==='all'||activeRightTab===key){el.classList.remove('tab-hidden')}else{el.classList.add('tab-hidden')}})}
 
 async function updateActiveCustomerBadge(){
@@ -348,7 +387,7 @@ async function toggleMark(n){
 
 async function resetCompletedCycle(){
   if(!currentCardId)return;
-  const card=await req(store('cards').get(currentCardId));
+  const card=await getOne('cards',currentCardId);
   if(!card)return;
   const max=Number($('count').value)||30;
   if(checkedMarks.length<max){showToast(`Checklist baru bisa di-reset setelah penuh mencapai ${max} transaksi.`,'warn');return}
@@ -366,7 +405,7 @@ async function resetCompletedCycle(){
 }
 
 async function autoAdvanceCustomerMark(customerId){
-  const card=await req(store('cards').get(customerId));
+  const card=await getOne('cards',customerId);
   if(!card)return null;
   const max=Number(card.count)||30;
   const existing=Array.isArray(card.checkedMarks)?[...new Set(card.checkedMarks.map(Number).filter(n=>n>=1&&n<=max))].sort((a,b)=>a-b):[];
@@ -382,7 +421,7 @@ async function autoAdvanceCustomerMark(customerId){
 
 async function selectActiveCustomerById(id,switchToTx=false){
   if(!id)return;
-  const c=await req(store('cards').get(id));
+  const c=await getOne('cards',id);
   if(!c)return;
   fill(c);
   if(switchToTx)setRightTab('transactions');
@@ -400,30 +439,32 @@ async function refresh(){
 function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
 
 async function save(){
-  const v=values();
-  if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');setCardFormExpanded(true);showToast('Mohon isi: '+missing.join(', ')+'.','error');return}
-  const allCards=await all('cards');
-  const isExisting=Boolean(currentCardId&&allCards.some(c=>c.id===currentCardId));
-  if(!isExisting&&allCards.length>=TRIAL_MAX_CUSTOMERS){
-    persistTrialLock(true,`Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Hubungi / kirim password ke nomor ${ACTIVATION_WA} untuk membuka aplikasi.`);
-    showToast(`Batas ${TRIAL_MAX_CUSTOMERS} nama tercapai. Aplikasi terkunci — hubungi ${ACTIVATION_WA}.`,'warn',5000);
-    return;
-  }
-  const id=currentCardId||crypto.randomUUID();
-  const old=await req(store('cards').get(id));
-  const maxCount=Number(v.count||30);
-  const oldMarks=Array.isArray(old?.checkedMarks)?old.checkedMarks.map(Number):[];
-  const mergedMarks=[...new Set([...oldMarks,...checkedMarks])].filter(n=>n>=1&&n<=maxCount).sort((a,b)=>a-b);
-  const item={...v,id,checkedMarks:mergedMarks,completedCycles:Number(old?.completedCycles)||0,isSample:false,updatedAt:Date.now()};
-  await put('cards',item);
-  currentCardId=id;
-  checkedMarks=mergedMarks;
-  render();
-  updateChecklistStatus();
-  await refresh();
-  await fillCustomerOptions(id);
-  await renderCustomerHistory();
-  showToast(old?'Perubahan kartu nasabah tersimpan.':'Kartu nasabah berhasil disimpan! Silakan lanjut catat transaksi.','success');
+  try{
+    const v=values();
+    if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');setCardFormExpanded(true);showToast('Mohon isi: '+missing.join(', ')+'.','error');return}
+    const allCards=await all('cards');
+    const isExisting=Boolean(currentCardId&&allCards.some(c=>c.id===currentCardId));
+    if(!isExisting&&allCards.length>=TRIAL_MAX_CUSTOMERS){
+      persistTrialLock(true,`Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Hubungi / kirim password ke nomor ${ACTIVATION_WA} untuk membuka aplikasi.`);
+      showToast(`Batas ${TRIAL_MAX_CUSTOMERS} nama tercapai. Aplikasi terkunci — hubungi ${ACTIVATION_WA}.`,'warn',5000);
+      return;
+    }
+    const id=currentCardId||genId('card');
+    const old=await getOne('cards',id);
+    const maxCount=Number(v.count||30);
+    const oldMarks=Array.isArray(old?.checkedMarks)?old.checkedMarks.map(Number):[];
+    const mergedMarks=[...new Set([...oldMarks,...checkedMarks])].filter(n=>n>=1&&n<=maxCount).sort((a,b)=>a-b);
+    const item={...v,id,checkedMarks:mergedMarks,completedCycles:Number(old?.completedCycles)||0,isSample:false,updatedAt:Date.now()};
+    await put('cards',item);
+    currentCardId=id;
+    checkedMarks=mergedMarks;
+    render();
+    updateChecklistStatus();
+    await refresh();
+    await fillCustomerOptions(id);
+    await renderCustomerHistory();
+    showToast(old?'Perubahan kartu nasabah tersimpan.':'Kartu nasabah berhasil disimpan! Silakan lanjut catat transaksi.','success');
+  }catch(err){showToast('Gagal menyimpan kartu: '+(err?.message||err),'error',4500)}
 }
 
 async function seedInitialSampleData(){
@@ -486,7 +527,7 @@ async function fillCustomerOptions(preferredId){
 }
 
 async function getRateObj(type){
-  const r=await req(store('rates').get(type));
+  const r=await getOne('rates',type);
   return {commission:Number(r?.commission)||0,adminFee:Number(r?.adminFee)||0};
 }
 
@@ -554,11 +595,11 @@ async function addTransaction(){
     if(!Number.isFinite(amount)||amount<=0){showToast('Nominal transaksi harus diisi lebih dari 0.','error');return}
     if(!Number.isFinite(commission)||commission<0){showToast('Komisi harus berupa angka 0 atau lebih.','error');return}
     if(!Number.isFinite(adminFee)||adminFee<0){showToast('Biaya admin harus berupa angka 0 atau lebih.','error');return}
-    const card=await req(store('cards').get(customerId));
+    const card=await getOne('cards',customerId);
     if(!card){showToast('Data nasabah tidak ditemukan.','error');return}
     if(currentCardId!==customerId){fill(card)}
     const detailText=[detailPrimary,detailSecondary].filter(Boolean).join(' · ');
-    const item={id:crypto.randomUUID(),customerId,customerName:card.customer||'',type,detailPrimary,detailSecondary,detailText,date,amount,adminFee,commission,createdAt:Date.now()};
+    const item={id:genId('tx'),customerId,customerName:card.customer||'',type,detailPrimary,detailSecondary,detailText,date,amount,adminFee,commission,createdAt:Date.now()};
     await put('transactions',item);
     const markResult=await autoAdvanceCustomerMark(customerId);
     showReceiptPreview(buildReceiptHtml(item,card,markResult));
@@ -576,7 +617,8 @@ async function addTransaction(){
     }else{
       showToast(`Transaksi tersimpan! Kartu sudah penuh (${markResult?.total||30}/${markResult?.max||30}).`,'warn',4800);
     }
-  }finally{isSavingTx=false;if(btn)btn.disabled=false}
+  }catch(err){showToast('Gagal menyimpan transaksi: '+(err?.message||err),'error',4500)}
+  finally{isSavingTx=false;if(btn)btn.disabled=false}
 }
 
 async function renderTransactions(){
@@ -601,7 +643,7 @@ async function renderCustomerHistory(){
   const bodyEl=$('customerHistoryRows');
   if(!box||!titleEl||!bodyEl)return;
   if(!currentCardId){box.classList.add('hidden');return}
-  const card=await req(store('cards').get(currentCardId));
+  const card=await getOne('cards',currentCardId);
   if(!card){box.classList.add('hidden');return}
   const rows=(await all('transactions')).filter(t=>t.customerId===currentCardId).sort((a,b)=>(b.date||'').localeCompare(a.date||'')||b.createdAt-a.createdAt);
   const cycles=Number(card.completedCycles)||0;
@@ -638,7 +680,7 @@ async function renderReport(){
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.4.1',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.4.2',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -698,54 +740,58 @@ async function importData(e){
     currentCardId=incomingCards[0]?.id||null;
     await initFinance();
     await refresh();
-    if(currentCardId){const first=await req(store('cards').get(currentCardId));if(first)fill(first)}
+    if(currentCardId){const first=await getOne('cards',currentCardId);if(first)fill(first)}
     showToast('Data berhasil dipulihkan dari backup JSON.','success',4000);
   }catch(err){showToast('Gagal membaca file backup: '+err.message,'error',4500)}
 }
 
-fields.forEach(k=>{const el=document.getElementById(k);if(!el)return;const update=()=>{if(k==='count')checkedMarks=checkedMarks.filter(n=>n<=Number(el.value||30));render()};el.addEventListener('input',update);el.addEventListener('change',update)});
-document.querySelectorAll('[data-ws-theme]').forEach(btn=>{btn.onclick=()=>applyWorkspaceTheme(btn.dataset.wsTheme)});
-document.querySelectorAll('[data-right-tab]').forEach(btn=>{btn.onclick=()=>setRightTab(btn.dataset.rightTab)});
-if($('toggleCardFormBtn')){$('toggleCardFormBtn').onclick=()=>setCardFormExpanded(!cardFormExpanded)}
-if($('toggleChecklistBtn')){$('toggleChecklistBtn').onclick=()=>setChecklistExpanded(!checklistExpanded)}
-if($('cardSearch')){$('cardSearch').oninput=async e=>{cardSearchQuery=e.target.value||'';await refresh()}}
-if($('clearCardSearch')){$('clearCardSearch').onclick=async()=>{cardSearchQuery='';if($('cardSearch'))$('cardSearch').value='';await refresh()}}
-if($('txSearch')){$('txSearch').oninput=async e=>{txSearchQuery=e.target.value||'';await renderTransactions()}}
-if($('txFilterType')){$('txFilterType').onchange=async e=>{txTypeFilter=e.target.value||'ALL';await renderTransactions()}}
-if($('txFilterDate')){$('txFilterDate').onchange=async e=>{txDateFilter=e.target.value||'';await renderTransactions()}}
-if($('txFilterReset')){$('txFilterReset').onclick=async()=>{txSearchQuery='';txTypeFilter='ALL';txDateFilter='';if($('txSearch'))$('txSearch').value='';if($('txFilterType'))$('txFilterType').value='ALL';if($('txFilterDate'))$('txFilterDate').value='';await renderTransactions()}}
-if($('printReceiptBtn')){$('printReceiptBtn').onclick=printReceipt}
-if($('closeReceiptBtn')){$('closeReceiptBtn').onclick=()=>$('receiptPanel')?.classList.add('hidden')}
-if($('compactPrintToggle')){$('compactPrintToggle').onchange=applyCompactPrintClass}
-if($('exportBtn')){$('exportBtn').onclick=exportData}
-if($('exportExcelBtn')){$('exportExcelBtn').onclick=exportExcelCsv}
-if($('importInput')){$('importInput').onchange=importData}
-if($('savePassBtn')){$('savePassBtn').onclick=handleSetOrChangePass}
-if($('removePassBtn')){$('removePassBtn').onclick=handleRemovePass}
-if($('lockAppNowBtn')){$('lockAppNowBtn').onclick=handleLockAppNow}
-if($('unlockForm')){$('unlockForm').onsubmit=handleUnlockSubmit}
-if($('unlockSubmitBtn')){$('unlockSubmitBtn').onclick=handleUnlockSubmit}
-if($('toggleRecoveryBtn')){$('toggleRecoveryBtn').onclick=()=>$('recoveryResetBox')?.classList.toggle('hidden')}
-if($('recoveryResetBtn')){$('recoveryResetBtn').onclick=handleRecoveryResetPass}
-if($('resetChecklistBtn')){$('resetChecklistBtn').onclick=resetCompletedCycle}
-$('txCustomer').onchange=async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false)}else{fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'})}};
-$('saveBtn').onclick=save;
-$('printBtn').onclick=()=>triggerPrint('card');
-$('reportPrintBtn').onclick=()=>triggerPrint('report');
-$('clearBtn').onclick=()=>{setCardFormExpanded(true);fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});$('customer').focus();showToast('Form kosong siap diisi data nasabah baru.','info')};
-$('rateSave').onclick=saveRates;
-$('txSave').onclick=addTransaction;
-$('txType').onchange=()=>{renderTxDynamicFields();updateSuggestedRates()};
-$('reportPeriod').onchange=renderReport;
-$('reportDate').onchange=renderReport;
-$('txRows').onclick=async e=>{const id=e.target.dataset.txdel;if(!id)return;if(confirm('Hapus catatan transaksi ini?')){await del('transactions',id);await renderTransactions();await renderCustomerHistory();await renderReport();showToast('Catatan transaksi dihapus.','info')}};
-$('marks').onclick=e=>{const b=e.target.closest('[data-mark]');if(b)toggleMark(Number(b.dataset.mark))};
-$('savedList').onclick=async e=>{const id=e.target.dataset.load||e.target.dataset.del;if(!id)return;if(e.target.dataset.load){await selectActiveCustomerById(id,true)}else if(confirm('Hapus kartu nasabah ini dari perangkat?')){await del('cards',id);if(currentCardId===id)fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic'});refresh();fillCustomerOptions();renderCustomerHistory()}};
-function net(){ $('netStatus').textContent=navigator.onLine?'● Online':'● Offline'}
+function bindEvents(){
+  fields.forEach(k=>{const el=document.getElementById(k);if(!el)return;const update=()=>{if(k==='count')checkedMarks=checkedMarks.filter(n=>n<=Number(el.value||30));render()};el.addEventListener('input',update);el.addEventListener('change',update)});
+  document.querySelectorAll('[data-ws-theme]').forEach(btn=>{btn.addEventListener('click',()=>applyWorkspaceTheme(btn.dataset.wsTheme))});
+  document.querySelectorAll('[data-right-tab]').forEach(btn=>{btn.addEventListener('click',()=>setRightTab(btn.dataset.rightTab))});
+  if($('toggleCardFormBtn')){$('toggleCardFormBtn').addEventListener('click',()=>setCardFormExpanded(!cardFormExpanded))}
+  if($('toggleChecklistBtn')){$('toggleChecklistBtn').addEventListener('click',()=>setChecklistExpanded(!checklistExpanded))}
+  if($('cardSearch')){$('cardSearch').addEventListener('input',async e=>{cardSearchQuery=e.target.value||'';await refresh()})}
+  if($('clearCardSearch')){$('clearCardSearch').addEventListener('click',async()=>{cardSearchQuery='';if($('cardSearch'))$('cardSearch').value='';await refresh()})}
+  if($('txSearch')){$('txSearch').addEventListener('input',async e=>{txSearchQuery=e.target.value||'';await renderTransactions()})}
+  if($('txFilterType')){$('txFilterType').addEventListener('change',async e=>{txTypeFilter=e.target.value||'ALL';await renderTransactions()})}
+  if($('txFilterDate')){$('txFilterDate').addEventListener('change',async e=>{txDateFilter=e.target.value||'';await renderTransactions()})}
+  if($('txFilterReset')){$('txFilterReset').addEventListener('click',async()=>{txSearchQuery='';txTypeFilter='ALL';txDateFilter='';if($('txSearch'))$('txSearch').value='';if($('txFilterType'))$('txFilterType').value='ALL';if($('txFilterDate'))$('txFilterDate').value='';await renderTransactions()})}
+  if($('printReceiptBtn')){$('printReceiptBtn').addEventListener('click',printReceipt)}
+  if($('closeReceiptBtn')){$('closeReceiptBtn').addEventListener('click',()=>$('receiptPanel')?.classList.add('hidden'))}
+  if($('compactPrintToggle')){$('compactPrintToggle').addEventListener('change',applyCompactPrintClass)}
+  if($('exportBtn')){$('exportBtn').addEventListener('click',exportData)}
+  if($('exportExcelBtn')){$('exportExcelBtn').addEventListener('click',exportExcelCsv)}
+  if($('importInput')){$('importInput').addEventListener('change',importData)}
+  if($('savePassBtn')){$('savePassBtn').addEventListener('click',handleSetOrChangePass)}
+  if($('removePassBtn')){$('removePassBtn').addEventListener('click',handleRemovePass)}
+  if($('lockAppNowBtn')){$('lockAppNowBtn').addEventListener('click',handleLockAppNow)}
+  if($('unlockForm')){$('unlockForm').addEventListener('submit',handleUnlockSubmit)}
+  if($('toggleRecoveryBtn')){$('toggleRecoveryBtn').addEventListener('click',()=>$('recoveryResetBox')?.classList.toggle('hidden'))}
+  if($('recoveryResetBtn')){$('recoveryResetBtn').addEventListener('click',handleRecoveryResetPass)}
+  if($('resetChecklistBtn')){$('resetChecklistBtn').addEventListener('click',resetCompletedCycle)}
+  if($('txCustomer')){$('txCustomer').addEventListener('change',async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false)}else{fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'})}})}
+  if($('saveBtn')){$('saveBtn').addEventListener('click',save)}
+  if($('printBtn')){$('printBtn').addEventListener('click',()=>triggerPrint('card'))}
+  if($('reportPrintBtn')){$('reportPrintBtn').addEventListener('click',()=>triggerPrint('report'))}
+  if($('clearBtn')){$('clearBtn').addEventListener('click',()=>{setCardFormExpanded(true);fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});$('customer')?.focus();showToast('Form kosong siap diisi data nasabah baru.','info')})}
+  if($('rateSave')){$('rateSave').addEventListener('click',saveRates)}
+  if($('txSave')){$('txSave').addEventListener('click',addTransaction)}
+  if($('txType')){$('txType').addEventListener('change',()=>{renderTxDynamicFields();updateSuggestedRates()})}
+  if($('reportPeriod')){$('reportPeriod').addEventListener('change',renderReport)}
+  if($('reportDate')){$('reportDate').addEventListener('change',renderReport)}
+  if($('txRows')){$('txRows').addEventListener('click',async e=>{const btn=e.target.closest('[data-txdel]');const id=btn?.dataset?.txdel;if(!id)return;if(confirm('Hapus catatan transaksi ini?')){await del('transactions',id);await renderTransactions();await renderCustomerHistory();await renderReport();showToast('Catatan transaksi dihapus.','info')}})}
+  if($('marks')){$('marks').addEventListener('click',e=>{const b=e.target.closest('[data-mark]');if(b)toggleMark(Number(b.dataset.mark))})}
+  if($('savedList')){$('savedList').addEventListener('click',async e=>{const loadBtn=e.target.closest('[data-load]');const delBtn=e.target.closest('[data-del]');if(loadBtn){await selectActiveCustomerById(loadBtn.dataset.load,true)}else if(delBtn){const id=delBtn.dataset.del;if(confirm('Hapus kartu nasabah ini dari perangkat?')){await del('cards',id);if(currentCardId===id)fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic'});await refresh();await fillCustomerOptions();await renderCustomerHistory()}}})}
+}
+
+function net(){if($('netStatus'))$('netStatus').textContent=navigator.onLine?'● Online':'● Offline'}
 window.addEventListener('online',net);
 window.addEventListener('offline',net);
 ['pointerdown','keydown','touchstart'].forEach(evt=>window.addEventListener(evt,resetIdleTimer,{passive:true}));
-(async()=>{
+
+async function bootApp(){
+  bindEvents();
   loadTrialLockState();
   loadPassConfig();
   updateLockUi();
@@ -756,12 +802,25 @@ window.addEventListener('offline',net);
   setCardFormExpanded(true);
   setChecklistExpanded(false);
   if($('txDate')&&!$('txDate').value)$('txDate').value=localToday();
-  await openDB();
-  await seedInitialSampleData();
-  if('serviceWorker'in navigator)navigator.serviceWorker.register('./service-worker.js').catch(console.error);
-  setRightTab('all');
   net();
-  await initFinance();
-  await selectActiveCustomerById('sample-card-02',false);
-  await refresh();
-})();
+  try{
+    await openDB();
+    await seedInitialSampleData();
+    setRightTab('all');
+    await initFinance();
+    await selectActiveCustomerById('sample-card-02',false);
+    await refresh();
+  }catch(err){
+    console.error('Boot error:',err);
+    showToast('Terjadi kendala saat memuat data: '+(err?.message||err),'error',5000);
+  }
+  if('serviceWorker'in navigator){
+    navigator.serviceWorker.register('./service-worker.js').then(reg=>reg.update().catch(()=>{})).catch(()=>{});
+  }
+}
+
+if(document.readyState==='loading'){
+  document.addEventListener('DOMContentLoaded',bootApp);
+}else{
+  bootApp();
+}
