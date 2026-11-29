@@ -9,6 +9,7 @@ Tautan Aplikasi: https://alimafudfe-ship-it.github.io/BRILINK_SMART_AGENT/
 - Setelah terpasang, ikon aplikasi akan muncul di layar HP dan dapat dibuka seperti aplikasi biasa (mendukung akses offline setelah dimuat).
 
 ## 2. Cara Pemakaian Fitur Utama
+- **Tampilan Responsif Otomatis (HP, Tablet & PC)**: Tata letak menyesuaikan ukuran layar perangkat secara otomatis—di layar HP seluruh kolom, label, teks penjelasan, tombol, dan kartu tersusun rapi 1 kolom penuh sehingga tidak ada tulisan yang terpotong ke samping, sedangkan di layar laptop/PC otomatis tampil berdampingan 2–3 kolom.
 - **Pilihan Warna Halaman Kerja**: Gunakan tombol pilihan warna (**Biru**, **Mint**, **Krem**, **Ungu**, **Abu**) pada bilah navigasi untuk mengubah warna latar halaman, seluruh kotak panel kerja, kolom isian, kartu nasabah, dan header secara menyeluruh (tersimpan otomatis di perangkat).
 - **Atur Tarif Komisi**: Buka bagian **Komisi**, isi nominal komisi per jenis transaksi (Transfer, Tarik tunai, Setor tunai, Pembayaran tagihan, Pembelian pulsa / token, Top up e-wallet, Lainnya), lalu klik **Simpan tarif komisi**.
 - **Buat & Simpan Kartu Nasabah (Fokus Identitas & Kartu)**:

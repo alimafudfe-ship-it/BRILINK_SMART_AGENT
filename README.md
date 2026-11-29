@@ -1,5 +1,5 @@
-# BRILink Smart Agent — PWA v0.3.4
+# BRILink Smart Agent — PWA v0.3.5
 
-Pembaruan v0.3.4:
-- **Alur Data Kartu Nasabah & Pratinjau Kartu Lebih Rapi**: Menghapus kolom *Jenis transaksi*, *Tanggal*, dan *No. rekening* dari form *Data kartu nasabah* agar tidak rancu dengan pencatatan transaksi berulang, serta menyesuaikan blok informasi *Pratinjau kartu* menjadi *Nama nasabah*, *Nomor agen*, *Nomor HP*, dan *Progres transaksi*.
-- **Detail Transaksi Dinamis, Checklist Otomatis 1x Transaksi = 1 Kotak & Tema Warna Menyeluruh**: Mempertahankan seluruh fitur detail transaksi per jenis (bank/rekening tujuan & setor, tagihan PLN/PDAM/BPJS, e-wallet), checklist otomatis per transaksi, cetak PDF/hemat, ekspor Excel, dan backup/restore JSON.
+Pembaruan v0.3.5:
+- **Responsif Penuh & Fleksibel (HP, Tablet, Laptop & PC)**: Perbaikan breakpoint layar HP (`<= 600px`) sehingga tidak ada lagi kolom yang meluber atau terpotong ke kanan layar seperti pada pengujian HP sebelumnya. Seluruh input, label, teks penjelasan, tombol, daftar kartu, dan kartu pratinjau otomatis menyesuaikan lebar layar perangkat secara presisi, sementara di layar PC/laptop tetap tampil grid multi-kolom yang lega.
+- **Alur Kartu Nasabah, Detail Transaksi Dinamis, Checklist Otomatis & 5 Tema Warna**: Mempertahankan seluruh pembaruan versi sebelumnya.
