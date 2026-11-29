@@ -225,7 +225,6 @@ async function handleUnlockSubmit(e){
     }
   }
 
-  // Jika password aplikasi belum disetel saat batas 10 nama tercapai, izinkan password aktivasi minimal 4 karakter
   if(!appPassEnabled&&entered.length>=4){
     const h=await hashSecret(entered,'brilink-pass');
     savePassConfig(true,h,'',autoLockMinutes);
@@ -639,7 +638,7 @@ async function renderReport(){
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.4.0',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.4.1',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
