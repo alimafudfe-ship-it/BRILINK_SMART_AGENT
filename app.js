@@ -794,8 +794,7 @@ function buildReceiptWaText(ctx) {
     `--------------------------------`,
     `_Catatan transaksi agen (bukan struk resmi bank)._`
   ];
-  return lines.join('
-');
+  return lines.join('\n');
 }
 
 function sendReceiptViaWa() {
@@ -1042,7 +1041,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.2',
+    version: '0.5.3',
     exportedAt: new Date().toISOString(),
     cards: await all('cards'),
     transactions: await all('transactions'),
@@ -1078,8 +1077,7 @@ async function exportExcelCsv() {
     const com = Number(t.commission) || 0;
     lines.push([t.date || '', t.customerName || c.customer || '', c.phone || '', t.type || '', formatTxDetail(t), amt, adm, com, amt + adm + com].map(csvCell).join(';'));
   }
-  const csvContent = '﻿' + lines.join('
-');
+  const csvContent = '\uFEFF' + lines.join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
