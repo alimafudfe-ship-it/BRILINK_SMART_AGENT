@@ -6,6 +6,7 @@ const DB_NAME='brilink-smart-agent-v044';
 const LOCK_STORAGE_KEY='brilink-v044-trial-lock';
 
 let currentCardId=null;
+let cardFormMode='new'; // 'new' or 'edit'
 let checkedMarks=[];
 let activeRightTab='all';
 let cardSearchQuery='';
@@ -330,11 +331,59 @@ async function updateActiveCustomerBadge(){
   if($('activeTxBadge')){$('activeTxBadge').textContent=label;$('activeTxBadge').classList.toggle('has-active',Boolean(found))}
 }
 
-function fill(v){
+function updateCardFormModeUi(){
+  const badge=$('cardFormModeBadge');
+  const saveBtn=$('saveBtn');
+  const cancelBtn=$('cancelEditBtn');
+  const isEdit=(cardFormMode==='edit'&&Boolean(currentCardId));
+  if(badge){
+    badge.textContent=isEdit?'Mode: Edit Data Nasabah':'Mode: Tambah Nasabah Baru';
+    badge.classList.toggle('edit-mode',isEdit);
+  }
+  if(saveBtn){
+    saveBtn.textContent=isEdit?'Simpan Perubahan':'Simpan Nasabah Baru';
+  }
+  if(cancelBtn){
+    cancelBtn.classList.toggle('hidden',!isEdit);
+  }
+}
+
+function resetFormForNextNewCustomer(keepStoreIdentity=true){
+  const cur=values();
+  currentCardId=null;
+  cardFormMode='new';
+  checkedMarks=[];
+  const nextVals={
+    storeName:keepStoreIdentity?cur.storeName:'',
+    agent:keepStoreIdentity?cur.agent:'',
+    agentNo:keepStoreIdentity?cur.agentNo:'',
+    address:keepStoreIdentity?cur.address:'',
+    customer:'',
+    phone:'',
+    count:keepStoreIdentity?(cur.count||'30'):'30',
+    theme:keepStoreIdentity?(cur.theme||'classic'):'classic',
+    reward:keepStoreIdentity?(cur.reward||'Kumpulkan tanda sesuai ketentuan agen'):'Kumpulkan tanda sesuai ketentuan agen',
+    slogan:keepStoreIdentity?(cur.slogan||'Terima kasih telah menjadi nasabah kami'):'Terima kasih telah menjadi nasabah kami'
+  };
+  fields.forEach(k=>{const el=$(k);if(el)el.value=nextVals[k]??''});
+  updateCardFormModeUi();
+  render();
+  updateChecklistStatus();
+  updateActiveCustomerBadge();
+  renderCustomerHistory();
+}
+
+function fill(v,mode){
   currentCardId=v.id||null;
+  if(mode==='edit'||mode==='new'){
+    cardFormMode=mode;
+  }else{
+    cardFormMode=currentCardId?'edit':'new';
+  }
   const maxCount=Number(v.count||30);
   checkedMarks=Array.isArray(v.checkedMarks)?[...new Set(v.checkedMarks.map(Number).filter(n=>n>=1&&n<=maxCount))].sort((a,b)=>a-b):[];
   fields.forEach(k=>{const el=$(k);if(el)el.value=v[k]??(k==='count'?'30':k==='theme'?'classic':k==='reward'?'Kumpulkan tanda sesuai ketentuan agen':k==='slogan'?'Terima kasih telah menjadi nasabah kami':'')});
+  updateCardFormModeUi();
   render();
   updateChecklistStatus();
   fillCustomerOptions(currentCardId||'');
@@ -419,11 +468,12 @@ async function autoAdvanceCustomerMark(customerId){
   return {card,addedMark,total:existing.length,max};
 }
 
-async function selectActiveCustomerById(id,switchToTx=false){
+async function selectActiveCustomerById(id,switchToTx=false,mode='edit'){
   if(!id)return;
   const c=await getOne('cards',id);
   if(!c)return;
-  fill(c);
+  fill(c,mode);
+  if(mode==='edit'){setCardFormExpanded(true)}
   if(switchToTx)setRightTab('transactions');
 }
 
@@ -432,7 +482,7 @@ async function refresh(){
   const q=cardSearchQuery.trim().toLowerCase();
   const rows=q?allRows.filter(x=>(x.customer||'').toLowerCase().includes(q)||(x.phone||'').toLowerCase().includes(q)):allRows;
   $('savedCount').textContent=q?`${rows.length} dari ${allRows.length} kartu`:`${allRows.length} kartu`;
-  $('savedList').innerHTML=rows.length?rows.map(x=>{const cnt=Array.isArray(x.checkedMarks)?x.checkedMarks.length:0;const max=Number(x.count)||30;const cycles=Number(x.completedCycles)||0;const isClaimReady=cnt>=max;return `<div class="record ${x.id===currentCardId?'active-record':''}"><div><strong>${esc(x.customer||'Tanpa nama')} ${x.id===currentCardId?'<span class="mini-tag">Aktif</span>':''} <span class="mini-tag cycle-tag">${cnt}/${max} tanda</span>${isClaimReady?' <span class="mini-tag claim-tag">Reward Siap Klaim</span>':''}${cycles>0?` <span class="mini-tag history-tag">${cycles}x Siklus Selesai</span>`:''}</strong><small>${esc(x.phone||'Tanpa HP')} · ${esc(x.storeName||'')} · Agen: ${esc(x.agent||'')}</small></div><div class="record-actions"><button type="button" data-load="${x.id}">Buka & Transaksi</button><button type="button" data-del="${x.id}">Hapus</button></div></div>`}).join(''):(q?'<p class="hint">Tidak ada kartu nasabah yang cocok dengan pencarian.</p>':'<p class="hint">Belum ada kartu tersimpan.</p>');
+  $('savedList').innerHTML=rows.length?rows.map(x=>{const cnt=Array.isArray(x.checkedMarks)?x.checkedMarks.length:0;const max=Number(x.count)||30;const cycles=Number(x.completedCycles)||0;const isClaimReady=cnt>=max;return `<div class="record ${x.id===currentCardId?'active-record':''}"><div><strong>${esc(x.customer||'Tanpa nama')} ${x.id===currentCardId?'<span class="mini-tag">Aktif</span>':''} <span class="mini-tag cycle-tag">${cnt}/${max} tanda</span>${isClaimReady?' <span class="mini-tag claim-tag">Reward Siap Klaim</span>':''}${cycles>0?` <span class="mini-tag history-tag">${cycles}x Siklus Selesai</span>`:''}</strong><small>${esc(x.phone||'Tanpa HP')} · ${esc(x.storeName||'')} · Agen: ${esc(x.agent||'')}</small></div><div class="record-actions"><button type="button" data-edit="${x.id}">Edit Data</button><button type="button" data-load="${x.id}">Transaksi</button><button type="button" data-del="${x.id}">Hapus</button></div></div>`}).join(''):(q?'<p class="hint">Tidak ada kartu nasabah yang cocok dengan pencarian.</p>':'<p class="hint">Belum ada kartu tersimpan.</p>');
   await updateActiveCustomerBadge();
 }
 
@@ -443,27 +493,26 @@ async function save(){
     const v=values();
     if(!v.storeName||!v.agent||!v.customer){const missing=[];if(!v.storeName)missing.push('Nama toko');if(!v.agent)missing.push('Nama agen');if(!v.customer)missing.push('Nama nasabah');setCardFormExpanded(true);showToast('Mohon isi: '+missing.join(', ')+'.','error');return}
     const allCards=await all('cards');
-    const isExisting=Boolean(currentCardId&&allCards.some(c=>c.id===currentCardId));
-    if(!isExisting&&allCards.length>=TRIAL_MAX_CUSTOMERS){
+    const isEditing=(cardFormMode==='edit'&&Boolean(currentCardId)&&allCards.some(c=>c.id===currentCardId));
+    if(!isEditing&&allCards.length>=TRIAL_MAX_CUSTOMERS){
       persistTrialLock(true,`Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Hubungi / kirim password ke nomor ${ACTIVATION_WA} untuk membuka aplikasi.`);
       showToast(`Batas ${TRIAL_MAX_CUSTOMERS} nama tercapai. Aplikasi terkunci — hubungi ${ACTIVATION_WA}.`,'warn',5000);
       return;
     }
-    const id=currentCardId||genId('card');
-    const old=await getOne('cards',id);
+    const id=isEditing?currentCardId:genId('card');
+    const old=isEditing?(await getOne('cards',id)):null;
     const maxCount=Number(v.count||30);
     const oldMarks=Array.isArray(old?.checkedMarks)?old.checkedMarks.map(Number):[];
-    const mergedMarks=[...new Set([...oldMarks,...checkedMarks])].filter(n=>n>=1&&n<=maxCount).sort((a,b)=>a-b);
+    const mergedMarks=isEditing?[...new Set([...oldMarks,...checkedMarks])].filter(n=>n>=1&&n<=maxCount).sort((a,b)=>a-b):[];
     const item={...v,id,checkedMarks:mergedMarks,completedCycles:Number(old?.completedCycles)||0,isSample:false,updatedAt:Date.now()};
     await put('cards',item);
-    currentCardId=id;
-    checkedMarks=mergedMarks;
-    render();
-    updateChecklistStatus();
+    const savedName=v.customer;
+    // Automatically reset form to "Tambah Nasabah Baru" while keeping store/agent info
+    resetFormForNextNewCustomer(true);
     await refresh();
     await fillCustomerOptions(id);
-    await renderCustomerHistory();
-    showToast(old?'Perubahan kartu nasabah tersimpan.':'Kartu nasabah berhasil disimpan! Silakan lanjut catat transaksi.','success');
+    $('customer')?.focus();
+    showToast(isEditing?`Perubahan data "${savedName}" disimpan. Form siap input nasabah baru.`:`Data "${savedName}" tersimpan! Form otomatis siap untuk input nasabah baru.`,'success',3800);
   }catch(err){showToast('Gagal menyimpan kartu: '+(err?.message||err),'error',4500)}
 }
 
@@ -669,7 +718,7 @@ async function renderReport(){
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.4.9',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.5.0',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -761,11 +810,10 @@ function handleDelegatedClick(e){
   if(target.closest('#saveBtn')){save();return}
   if(target.closest('#printBtn')){triggerPrint('card');return}
   if(target.closest('#reportPrintBtn')){triggerPrint('report');return}
-  if(target.closest('#clearBtn')){
-    setCardFormExpanded(true);
-    fill({storeName:'',agent:'',agentNo:'',address:'',customer:'',phone:'',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
-    $('storeName')?.focus();
-    showToast('Form baru dikosongkan. Isi identitas toko dan agen sesuai kebutuhan.','info');
+  if(target.closest('#cancelEditBtn')){
+    resetFormForNextNewCustomer(true);
+    $('customer')?.focus();
+    showToast('Edit dibatalkan. Form kembali ke mode input nasabah baru.','info');
     return;
   }
   if(target.closest('#rateSave')){saveRates();return}
@@ -783,8 +831,18 @@ function handleDelegatedClick(e){
   const markBtn=target.closest('[data-mark]');
   if(markBtn){toggleMark(Number(markBtn.dataset.mark));return}
 
+  const editBtn=target.closest('[data-edit]');
+  if(editBtn){
+    selectActiveCustomerById(editBtn.dataset.edit,false,'edit').then(()=>{
+      $('cardFormCollapseBox')?.scrollIntoView({behavior:'smooth',block:'nearest'});
+      $('customer')?.focus();
+      showToast('Mode Edit aktif: ubah data nasabah lalu klik Simpan Perubahan.','info');
+    });
+    return;
+  }
+
   const loadBtn=target.closest('[data-load]');
-  if(loadBtn){selectActiveCustomerById(loadBtn.dataset.load,true);return}
+  if(loadBtn){selectActiveCustomerById(loadBtn.dataset.load,true,'edit');return}
 
   const delBtn=target.closest('[data-del]');
   if(delBtn){
@@ -858,10 +916,9 @@ async function bootApp(){
     setRightTab('all');
     await initFinance();
     const remainingCards=(await all('cards')).sort((a,b)=>(b.updatedAt||0)-(a.updatedAt||0));
+    resetFormForNextNewCustomer(false);
     if(remainingCards.length>0){
-      await selectActiveCustomerById(remainingCards[0].id,false);
-    }else{
-      fill({count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
+      await fillCustomerOptions(remainingCards[0].id);
     }
     await refresh();
   }catch(err){
