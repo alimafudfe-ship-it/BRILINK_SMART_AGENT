@@ -2,8 +2,8 @@ const $=id=>document.getElementById(id);
 const localToday=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
 const TRIAL_MAX_CUSTOMERS=10;
 const ACTIVATION_WA='085697834766';
-const DB_NAME='brilink-smart-agent-v043';
-const LOCK_STORAGE_KEY='brilink-v043-trial-lock';
+const DB_NAME='brilink-smart-agent-v044';
+const LOCK_STORAGE_KEY='brilink-v044-trial-lock';
 
 let currentCardId=null;
 let checkedMarks=[];
@@ -62,7 +62,7 @@ function showToast(msg,type='info',ms=3600){
   setTimeout(()=>{item.classList.remove('show');setTimeout(()=>item.remove(),260)},ms);
 }
 
-async function hashSecret(plain,salt='brilink-v043'){
+async function hashSecret(plain,salt='brilink-v044'){
   const text=String(plain||'');
   try{
     if(window.crypto&&window.crypto.subtle){
@@ -680,7 +680,7 @@ async function renderReport(){
 }
 
 async function exportData(){
-  const payload={app:'BRILink Smart Agent',version:'0.4.3',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
+  const payload={app:'BRILink Smart Agent',version:'0.4.4',exportedAt:new Date().toISOString(),cards:await all('cards'),transactions:await all('transactions'),rates:await all('rates')};
   const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
   const url=URL.createObjectURL(blob);
   const a=document.createElement('a');
@@ -695,7 +695,7 @@ async function exportData(){
 
 function csvCell(val){const s=String(val??'').replaceAll('"','""');return `"${s}"`}
 async function exportExcelCsv(){
-  const txs=(await all('transactions')).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.createdAt-b.createdAt);
+  const txs=(await all('transactions')).sort((a,b)=>(a.date||'').localeCompare(b.date||'')||a.createdAt-a.createdAt);
   const cards=await all('cards');
   const cardById=Object.fromEntries(cards.map(c=>[c.id,c]));
   const lines=[];
@@ -745,45 +745,87 @@ async function importData(e){
   }catch(err){showToast('Gagal membaca file backup: '+err.message,'error',4500)}
 }
 
+function handleDelegatedClick(e){
+  const target=e.target;
+  if(!target||!(target instanceof Element))return;
+
+  const wsBtn=target.closest('[data-ws-theme]');
+  if(wsBtn){applyWorkspaceTheme(wsBtn.dataset.wsTheme);return}
+
+  const tabBtn=target.closest('[data-right-tab]');
+  if(tabBtn){setRightTab(tabBtn.dataset.rightTab);return}
+
+  if(target.closest('#toggleCardFormBtn')){setCardFormExpanded(!cardFormExpanded);return}
+  if(target.closest('#toggleChecklistBtn')){setChecklistExpanded(!checklistExpanded);return}
+  if(target.closest('#clearCardSearch')){cardSearchQuery='';if($('cardSearch'))$('cardSearch').value='';refresh();return}
+  if(target.closest('#txFilterReset')){txSearchQuery='';txTypeFilter='ALL';txDateFilter='';if($('txSearch'))$('txSearch').value='';if($('txFilterType'))$('txFilterType').value='ALL';if($('txFilterDate'))$('txFilterDate').value='';renderTransactions();return}
+  if(target.closest('#printReceiptBtn')){printReceipt();return}
+  if(target.closest('#closeReceiptBtn')){$('receiptPanel')?.classList.add('hidden');return}
+  if(target.closest('#exportBtn')){exportData();return}
+  if(target.closest('#exportExcelBtn')){exportExcelCsv();return}
+  if(target.closest('#savePassBtn')){handleSetOrChangePass();return}
+  if(target.closest('#removePassBtn')){handleRemovePass();return}
+  if(target.closest('#lockAppNowBtn')){handleLockAppNow();return}
+  if(target.closest('#unlockSubmitBtn')){handleUnlockSubmit(e);return}
+  if(target.closest('#toggleRecoveryBtn')){$('recoveryResetBox')?.classList.toggle('hidden');return}
+  if(target.closest('#recoveryResetBtn')){handleRecoveryResetPass();return}
+  if(target.closest('#resetChecklistBtn')){resetCompletedCycle();return}
+  if(target.closest('#saveBtn')){save();return}
+  if(target.closest('#printBtn')){triggerPrint('card');return}
+  if(target.closest('#reportPrintBtn')){triggerPrint('report');return}
+  if(target.closest('#clearBtn')){
+    setCardFormExpanded(true);
+    fill({storeName:$('storeName')?.value||'',agent:$('agent')?.value||'',agentNo:$('agentNo')?.value||'',address:$('address')?.value||'',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});
+    $('customer')?.focus();
+    showToast('Form kosong siap diisi data nasabah baru.','info');
+    return;
+  }
+  if(target.closest('#rateSave')){saveRates();return}
+  if(target.closest('#txSave')){addTransaction();return}
+
+  const txDelBtn=target.closest('[data-txdel]');
+  if(txDelBtn){
+    const id=txDelBtn.dataset.txdel;
+    if(id&&confirm('Hapus catatan transaksi ini?')){
+      del('transactions',id).then(async()=>{await renderTransactions();await renderCustomerHistory();await renderReport();showToast('Catatan transaksi dihapus.','info')});
+    }
+    return;
+  }
+
+  const markBtn=target.closest('[data-mark]');
+  if(markBtn){toggleMark(Number(markBtn.dataset.mark));return}
+
+  const loadBtn=target.closest('[data-load]');
+  if(loadBtn){selectActiveCustomerById(loadBtn.dataset.load,true);return}
+
+  const delBtn=target.closest('[data-del]');
+  if(delBtn){
+    const id=delBtn.dataset.del;
+    if(id&&confirm('Hapus kartu nasabah ini dari perangkat?')){
+      del('cards',id).then(async()=>{
+        if(currentCardId===id)fill({storeName:$('storeName')?.value||'',agent:$('agent')?.value||'',agentNo:$('agentNo')?.value||'',address:$('address')?.value||'',count:'30',theme:'classic'});
+        await refresh();await fillCustomerOptions();await renderCustomerHistory();
+      });
+    }
+  }
+}
+
 function bindEvents(){
+  if(window.__brilinkEventsBound)return;
+  window.__brilinkEventsBound=true;
+  document.addEventListener('click',handleDelegatedClick);
   fields.forEach(k=>{const el=document.getElementById(k);if(!el)return;const update=()=>{if(k==='count')checkedMarks=checkedMarks.filter(n=>n<=Number(el.value||30));render()};el.addEventListener('input',update);el.addEventListener('change',update)});
-  document.querySelectorAll('[data-ws-theme]').forEach(btn=>{btn.addEventListener('click',()=>applyWorkspaceTheme(btn.dataset.wsTheme))});
-  document.querySelectorAll('[data-right-tab]').forEach(btn=>{btn.addEventListener('click',()=>setRightTab(btn.dataset.rightTab))});
-  if($('toggleCardFormBtn')){$('toggleCardFormBtn').addEventListener('click',()=>setCardFormExpanded(!cardFormExpanded))}
-  if($('toggleChecklistBtn')){$('toggleChecklistBtn').addEventListener('click',()=>setChecklistExpanded(!checklistExpanded))}
   if($('cardSearch')){$('cardSearch').addEventListener('input',async e=>{cardSearchQuery=e.target.value||'';await refresh()})}
-  if($('clearCardSearch')){$('clearCardSearch').addEventListener('click',async()=>{cardSearchQuery='';if($('cardSearch'))$('cardSearch').value='';await refresh()})}
   if($('txSearch')){$('txSearch').addEventListener('input',async e=>{txSearchQuery=e.target.value||'';await renderTransactions()})}
   if($('txFilterType')){$('txFilterType').addEventListener('change',async e=>{txTypeFilter=e.target.value||'ALL';await renderTransactions()})}
   if($('txFilterDate')){$('txFilterDate').addEventListener('change',async e=>{txDateFilter=e.target.value||'';await renderTransactions()})}
-  if($('txFilterReset')){$('txFilterReset').addEventListener('click',async()=>{txSearchQuery='';txTypeFilter='ALL';txDateFilter='';if($('txSearch'))$('txSearch').value='';if($('txFilterType'))$('txFilterType').value='ALL';if($('txFilterDate'))$('txFilterDate').value='';await renderTransactions()})}
-  if($('printReceiptBtn')){$('printReceiptBtn').addEventListener('click',printReceipt)}
-  if($('closeReceiptBtn')){$('closeReceiptBtn').addEventListener('click',()=>$('receiptPanel')?.classList.add('hidden'))}
   if($('compactPrintToggle')){$('compactPrintToggle').addEventListener('change',applyCompactPrintClass)}
-  if($('exportBtn')){$('exportBtn').addEventListener('click',exportData)}
-  if($('exportExcelBtn')){$('exportExcelBtn').addEventListener('click',exportExcelCsv)}
   if($('importInput')){$('importInput').addEventListener('change',importData)}
-  if($('savePassBtn')){$('savePassBtn').addEventListener('click',handleSetOrChangePass)}
-  if($('removePassBtn')){$('removePassBtn').addEventListener('click',handleRemovePass)}
-  if($('lockAppNowBtn')){$('lockAppNowBtn').addEventListener('click',handleLockAppNow)}
   if($('unlockForm')){$('unlockForm').addEventListener('submit',handleUnlockSubmit)}
-  if($('unlockSubmitBtn')){$('unlockSubmitBtn').addEventListener('click',handleUnlockSubmit)}
-  if($('toggleRecoveryBtn')){$('toggleRecoveryBtn').addEventListener('click',()=>$('recoveryResetBox')?.classList.toggle('hidden'))}
-  if($('recoveryResetBtn')){$('recoveryResetBtn').addEventListener('click',handleRecoveryResetPass)}
-  if($('resetChecklistBtn')){$('resetChecklistBtn').addEventListener('click',resetCompletedCycle)}
   if($('txCustomer')){$('txCustomer').addEventListener('change',async e=>{const id=e.target.value;if(id){await selectActiveCustomerById(id,false)}else{fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'})}})}
-  if($('saveBtn')){$('saveBtn').addEventListener('click',save)}
-  if($('printBtn')){$('printBtn').addEventListener('click',()=>triggerPrint('card'))}
-  if($('reportPrintBtn')){$('reportPrintBtn').addEventListener('click',()=>triggerPrint('report'))}
-  if($('clearBtn')){$('clearBtn').addEventListener('click',()=>{setCardFormExpanded(true);fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'});$('customer')?.focus();showToast('Form kosong siap diisi data nasabah baru.','info')})}
-  if($('rateSave')){$('rateSave').addEventListener('click',saveRates)}
-  if($('txSave')){$('txSave').addEventListener('click',addTransaction)}
   if($('txType')){$('txType').addEventListener('change',()=>{renderTxDynamicFields();updateSuggestedRates()})}
   if($('reportPeriod')){$('reportPeriod').addEventListener('change',renderReport)}
   if($('reportDate')){$('reportDate').addEventListener('change',renderReport)}
-  if($('txRows')){$('txRows').addEventListener('click',async e=>{const btn=e.target.closest('[data-txdel]');const id=btn?.dataset?.txdel;if(!id)return;if(confirm('Hapus catatan transaksi ini?')){await del('transactions',id);await renderTransactions();await renderCustomerHistory();await renderReport();showToast('Catatan transaksi dihapus.','info')}})}
-  if($('marks')){$('marks').addEventListener('click',e=>{const b=e.target.closest('[data-mark]');if(b)toggleMark(Number(b.dataset.mark))})}
-  if($('savedList')){$('savedList').addEventListener('click',async e=>{const loadBtn=e.target.closest('[data-load]');const delBtn=e.target.closest('[data-del]');if(loadBtn){await selectActiveCustomerById(loadBtn.dataset.load,true)}else if(delBtn){const id=delBtn.dataset.del;if(confirm('Hapus kartu nasabah ini dari perangkat?')){await del('cards',id);if(currentCardId===id)fill({storeName:$('storeName').value,agent:$('agent').value,agentNo:$('agentNo').value,address:$('address').value,count:'30',theme:'classic'});await refresh();await fillCustomerOptions();await renderCustomerHistory()}}})}
 }
 
 async function checkRealConnection(){
