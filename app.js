@@ -485,11 +485,7 @@ async function seedInitialSampleData(){
     {type:'Top up e-wallet',commission:1500,adminFee:2500},
     {type:'Lainnya',commission:1000,adminFee:2000}
   ];
-  const sampleTxs=[
-    {id:'sample-tx-01',customerId:'sample-card-01',customerName:'Siti Aminah',type:'Transfer',detailPrimary:'BCA',detailSecondary:'7310293847 a.n. Rina',detailText:'BCA · 7310293847 a.n. Rina',date:today,amount:1500000,adminFee:6500,commission:3000,createdAt:Date.now()-240000},
-    {id:'sample-tx-02',customerId:'sample-card-02',customerName:'Ahmad Fauzi',type:'Top up e-wallet',detailPrimary:'DANA',detailSecondary:'085711223344',detailText:'DANA · 085711223344',date:today,amount:250000,adminFee:2500,commission:1500,createdAt:Date.now()-120000},
-    {id:'sample-tx-03',customerId:'sample-card-03',customerName:'Dewi Lestari',type:'Pembelian pulsa / token',detailPrimary:'Token Listrik PLN',detailSecondary:'56123498710',detailText:'Token Listrik PLN · 56123498710',date:today,amount:100000,adminFee:2000,commission:1500,createdAt:Date.now()-60000}
-  ];
+  const sampleTxs=[];
   for(const c of sampleCards)await put('cards',c);
   for(const r of sampleRates)await put('rates',r);
   for(const t of sampleTxs)await put('transactions',t);
@@ -866,6 +862,8 @@ async function bootApp(){
   try{
     await openDB();
     await seedInitialSampleData();
+    // Remove only the built-in demonstration transactions, preserving user transactions.
+    for(const sampleId of ['sample-tx-01','sample-tx-02','sample-tx-03']) await del('transactions',sampleId);
     setRightTab('all');
     await initFinance();
     await selectActiveCustomerById('sample-card-02',false);
