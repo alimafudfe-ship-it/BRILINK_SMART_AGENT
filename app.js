@@ -192,6 +192,54 @@ function loadTrialLockState() {
   } catch (e) { trialLimitLocked = false; trialLockReason = ''; }
 }
 
+const LICENSE_PLANS = {
+  monthly: { label: 'Paket Bulanan', priceText: 'Rp15.000', days: 30 },
+  yearly: { label: 'Paket Tahunan', priceText: 'Rp100.000', days: 365 }
+};
+
+function getSelectedLicensePlan() {
+  const checked = document.querySelector('input[name="licensePlan"]:checked');
+  const key = checked?.value === 'yearly' ? 'yearly' : 'monthly';
+  return { key, ...LICENSE_PLANS[key] };
+}
+
+function syncPlanCardHighlight() {
+  const { key } = getSelectedLicensePlan();
+  document.querySelectorAll('.plan-card').forEach(card => {
+    card.classList.toggle('active', card.dataset.plan === key);
+  });
+}
+
+async function copyTargetAccountNumber() {
+  const rek = '091901036207538';
+  try {
+    await navigator.clipboard.writeText(rek);
+    showToast(`No. Rekening BRI ${rek} (a.n. Ali Mafud) berhasil disalin.`, 'success', 3500);
+  } catch (e) {
+    showToast(`No. Rekening BRI: ${rek} a.n. Ali Mafud`, 'info', 4500);
+  }
+}
+
+function sendPaymentProofToAdminWa() {
+  const plan = getSelectedLicensePlan();
+  const storeName = ($('storeName')?.value || '').trim() || '-';
+  const agentName = ($('agent')?.value || '').trim() || '-';
+  const agentNo = ($('agentNo')?.value || '').trim() || '-';
+  const msg = [
+    '*KONFIRMASI AKTIVASI LISENSI — BRILINK SMART AGENT*',
+    '',
+    `Pilihan Paket: *${plan.label} (${plan.priceText})*`,
+    `Transfer ke: *BRI 091901036207538 a.n. Ali Mafud*`,
+    `Nama Toko: *${storeName}*`,
+    `Nama Agen: *${agentName}*${agentNo !== '-' ? ` (${agentNo})` : ''}`,
+    '',
+    'Berikut saya lampirkan bukti transfer. Mohon info *Password Aktivasi* aplikasinya. Terima kasih.'
+  ].join('\n');
+  const url = `https://wa.me/6285697834766?text=${encodeURIComponent(msg)}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
+  showToast('Membuka WhatsApp 085697834766 — silakan lampirkan bukti transfer Anda.', 'info', 5000);
+}
+
 function persistTrialLock(locked, reason = '') {
   trialLimitLocked = Boolean(locked);
   trialLockReason = String(reason || '');
@@ -2183,7 +2231,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.3',
+    version: '0.6.4',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -2296,6 +2344,8 @@ function handleDelegatedClick(e) {
   if (target.closest('#removePassBtn')) { handleRemovePass(); return; }
   if (target.closest('#lockAppNowBtn')) { handleLockAppNow(); return; }
   if (target.closest('#unlockSubmitBtn')) { handleUnlockSubmit(e); return; }
+  if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return; }
+  if (target.closest('#sendPaymentProofWaBtn')) { sendPaymentProofToAdminWa(); return; }
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
   if (target.closest('#recoveryResetBtn')) { handleRecoveryResetPass(); return; }
   if (target.closest('#resetChecklistBtn')) { resetCompletedCycle(); return; }
@@ -2378,6 +2428,9 @@ function bindEvents() {
   if ($('compactPrintToggle')) { $('compactPrintToggle').addEventListener('change', applyCompactPrintClass); }
   if ($('importInput')) { $('importInput').addEventListener('change', importData); }
   if ($('unlockForm')) { $('unlockForm').addEventListener('submit', handleUnlockSubmit); }
+  document.querySelectorAll('input[name="licensePlan"]').forEach(radio => {
+    radio.addEventListener('change', syncPlanCardHighlight);
+  });
   if ($('ownerWaInput')) {
     $('ownerWaInput').addEventListener('input', e => { ownerWaPhone = (e.target.value || '').trim(); updateReportTargetHint(); });
   }
