@@ -1157,58 +1157,88 @@ function openWaForText(waPhone, text) {
   return waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://api.whatsapp.com/send?text=${encoded}`;
 }
 
-function sendReportViaWa() {
+async function shareOrOpenPdfOnWa(waPhone, fileName, blob, caption) {
+  try {
+    if (typeof File !== 'undefined' && navigator.share) {
+      const pdfFile = new File([blob], fileName, { type: 'application/pdf' });
+      const shareData = { title: fileName, text: caption, files: [pdfFile] };
+      if (!navigator.canShare || navigator.canShare({ files: [pdfFile] })) {
+        await navigator.share(shareData);
+        return 'shared_file';
+      }
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return 'aborted';
+  }
+  const url = openWaForText(waPhone, caption);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  return 'opened_link';
+}
+
+async function sendReportViaWa() {
   const target = getSelectedReportTarget();
   if (target.mode === 'both') {
-    sendReportToBothWa();
+    await sendReportToBothWa();
     return;
   }
-  const doSend = () => {
-    if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
-    const url = openWaForText(target.waPhone, lastReportWaText);
-    if (!target.waPhone) {
-      showToast(`${target.roleLabel} belum diisi — membuka WhatsApp agar Anda bisa memilih kontak tujuan.`, 'info', 4000);
-    } else {
-      showToast(`Mengirim laporan WhatsApp ke ${target.roleLabel} (${target.rawPhone})…`, 'info', 3000);
-    }
-    window.open(url, '_blank', 'noopener,noreferrer');
-  };
-  if (!lastReportWaText) {
-    renderReport().then(doSend);
+  if (!lastReportData) {
+    await renderReport();
+  }
+  if (!lastReportData) {
+    showToast('Belum ada data laporan untuk dikirim.', 'warn');
+    return;
+  }
+  const blob = buildReportPdfBlob(lastReportData);
+  const fileName = getReportFileName();
+  triggerBlobDownload(blob, fileName);
+  const caption = buildPdfWaCaption(fileName, target.roleLabel);
+  const status = await shareOrOpenPdfOnWa(target.waPhone, fileName, blob, caption);
+  if (status === 'aborted') return;
+  if (status === 'shared_file') {
+    showToast(`File PDF "${fileName}" diunduh dan dibagikan ke WhatsApp.`, 'success', 4500);
+    return;
+  }
+  if (!target.waPhone) {
+    showToast(`File PDF "${fileName}" terunduh — pilih kontak tujuan di WhatsApp lalu lampirkan file PDF tersebut.`, 'info', 5500);
   } else {
-    doSend();
+    showToast(`File PDF "${fileName}" terunduh & WhatsApp ${target.roleLabel} (${target.rawPhone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5500);
   }
 }
 
-function sendReportToBothWa() {
+async function sendReportToBothWa() {
   const ownerNorm = normalizeWaPhone(ownerWaPhone);
   const staffNorm = normalizeWaPhone(staffWaPhone);
   if (!ownerNorm && !staffNorm) {
-    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4000);
+    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4500);
     return;
   }
-  const doSendBoth = () => {
-    if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
-    if (ownerNorm && staffNorm) {
-      const urlOwner = openWaForText(ownerNorm, lastReportWaText);
-      const urlStaff = openWaForText(staffNorm, lastReportWaText);
-      window.open(urlOwner, '_blank', 'noopener,noreferrer');
-      setTimeout(() => {
-        window.open(urlStaff, '_blank', 'noopener,noreferrer');
-      }, 450);
-      showToast(`Membuka WA ke Pemilik (${ownerWaPhone}) & Karyawan/Yang Kerja (${staffWaPhone}). Jika popup kedua diblokir browser, izinkan popup untuk situs ini.`, 'success', 5000);
-    } else if (ownerNorm) {
-      window.open(openWaForText(ownerNorm, lastReportWaText), '_blank', 'noopener,noreferrer');
-      showToast(`HP Karyawan kosong — membuka WA ke Pemilik (${ownerWaPhone}).`, 'info', 4000);
-    } else {
-      window.open(openWaForText(staffNorm, lastReportWaText), '_blank', 'noopener,noreferrer');
-      showToast(`HP Pemilik kosong — membuka WA ke Karyawan/Yang Kerja (${staffWaPhone}).`, 'info', 4000);
-    }
-  };
-  if (!lastReportWaText) {
-    renderReport().then(doSendBoth);
+  if (!lastReportData) {
+    await renderReport();
+  }
+  if (!lastReportData) {
+    showToast('Belum ada data laporan untuk dikirim.', 'warn');
+    return;
+  }
+  const blob = buildReportPdfBlob(lastReportData);
+  const fileName = getReportFileName();
+  triggerBlobDownload(blob, fileName);
+
+  if (ownerNorm && staffNorm) {
+    const capOwner = buildPdfWaCaption(fileName, `Pemilik (${ownerWaPhone})`);
+    const capStaff = buildPdfWaCaption(fileName, `Karyawan / Yang Kerja (${staffWaPhone})`);
+    window.open(openWaForText(ownerNorm, capOwner), '_blank', 'noopener,noreferrer');
+    setTimeout(() => {
+      window.open(openWaForText(staffNorm, capStaff), '_blank', 'noopener,noreferrer');
+    }, 500);
+    showToast(`File PDF "${fileName}" terunduh! WhatsApp Pemilik & Karyawan dibuka — lampirkan file PDF di masing-masing chat.`, 'success', 6000);
+  } else if (ownerNorm) {
+    const capOwner = buildPdfWaCaption(fileName, `Pemilik (${ownerWaPhone})`);
+    await shareOrOpenPdfOnWa(ownerNorm, fileName, blob, capOwner);
+    showToast(`File PDF "${fileName}" terunduh & WhatsApp Pemilik (${ownerWaPhone}) dibuka — lampirkan file PDF.`, 'info', 5000);
   } else {
-    doSendBoth();
+    const capStaff = buildPdfWaCaption(fileName, `Karyawan / Yang Kerja (${staffWaPhone})`);
+    await shareOrOpenPdfOnWa(staffNorm, fileName, blob, capStaff);
+    showToast(`File PDF "${fileName}" terunduh & WhatsApp Karyawan/Yang Kerja (${staffWaPhone}) dibuka — lampirkan file PDF.`, 'info', 5000);
   }
 }
 
@@ -1741,7 +1771,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.9',
+    version: '0.6.0',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
