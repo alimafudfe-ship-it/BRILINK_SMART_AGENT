@@ -22,6 +22,7 @@ let cardFormExpanded = true;
 let lastReceiptHtml = '';
 let lastReceiptContext = null;
 let lastReportWaText = '';
+let lastReportData = null;
 let reportRecipientMode = 'owner';
 let ownerWaPhone = '';
 let staffWaPhone = '';
@@ -113,7 +114,7 @@ function saveTeamContacts() {
     }));
   } catch (e) {}
   updateReportTargetHint();
-  showToast('Nomor WA pemilik & yang jaga/kerja tersimpan.', 'success', 3200);
+  showToast('Nomor WA pemilik & karyawan/yang kerja tersimpan.', 'success', 3200);
 }
 
 function getSelectedReportTarget() {
@@ -123,7 +124,7 @@ function getSelectedReportTarget() {
   if (mode === 'staff') {
     return {
       mode,
-      roleLabel: 'HP Yang Kerja / Jaga',
+      roleLabel: 'HP Karyawan / Yang Kerja',
       rawPhone: staffWaPhone,
       waPhone: staffNorm,
       otherRoleLabel: 'HP Pemilik',
@@ -135,7 +136,7 @@ function getSelectedReportTarget() {
     roleLabel: 'HP Pemilik',
     rawPhone: ownerWaPhone,
     waPhone: ownerNorm,
-    otherRoleLabel: 'HP Yang Kerja / Jaga',
+    otherRoleLabel: 'HP Karyawan / Yang Kerja',
     otherPhone: staffNorm
   };
 }
@@ -147,7 +148,7 @@ function updateReportTargetHint() {
   const ownerTxt = normalizeWaPhone(ownerWaPhone) ? ownerWaPhone : 'belum diisi';
   const staffTxt = normalizeWaPhone(staffWaPhone) ? staffWaPhone : 'belum diisi';
   const activeTxt = target.waPhone ? `${target.roleLabel} (${target.rawPhone})` : `${target.roleLabel} (belum diisi — pilih kontak di WA)`;
-  hintEl.textContent = `Tujuan kirim laporan saat ini: ${activeTxt}. Tersimpan — Pemilik: ${ownerTxt} · Yang kerja: ${staffTxt} (tidak dikirim ke nomor HP nasabah).`;
+  hintEl.textContent = `Tujuan kirim laporan saat ini: ${activeTxt}. Tersimpan — Pemilik: ${ownerTxt} · Karyawan/Yang kerja: ${staffTxt} (tidak dikirim ke nomor HP nasabah).`;
 }
 
 async function hashSecret(plain, salt = 'brilink-v044') {
@@ -1158,7 +1159,7 @@ function sendReportToBothWa() {
   const ownerNorm = normalizeWaPhone(ownerWaPhone);
   const staffNorm = normalizeWaPhone(staffWaPhone);
   if (!ownerNorm && !staffNorm) {
-    showToast('Isi nomor HP Pemilik dan/atau HP Yang Kerja terlebih dahulu.', 'warn', 4000);
+    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4000);
     return;
   }
   const doSendBoth = () => {
@@ -1170,19 +1171,264 @@ function sendReportToBothWa() {
       setTimeout(() => {
         window.open(urlStaff, '_blank', 'noopener,noreferrer');
       }, 450);
-      showToast(`Membuka WA ke Pemilik (${ownerWaPhone}) & Yang Kerja (${staffWaPhone}). Jika popup kedua diblokir browser, izinkan popup untuk situs ini.`, 'success', 5000);
+      showToast(`Membuka WA ke Pemilik (${ownerWaPhone}) & Karyawan/Yang Kerja (${staffWaPhone}). Jika popup kedua diblokir browser, izinkan popup untuk situs ini.`, 'success', 5000);
     } else if (ownerNorm) {
       window.open(openWaForText(ownerNorm, lastReportWaText), '_blank', 'noopener,noreferrer');
-      showToast(`HP Yang Kerja kosong — membuka WA ke Pemilik (${ownerWaPhone}).`, 'info', 4000);
+      showToast(`HP Karyawan kosong — membuka WA ke Pemilik (${ownerWaPhone}).`, 'info', 4000);
     } else {
       window.open(openWaForText(staffNorm, lastReportWaText), '_blank', 'noopener,noreferrer');
-      showToast(`HP Pemilik kosong — membuka WA ke Yang Kerja (${staffWaPhone}).`, 'info', 4000);
+      showToast(`HP Pemilik kosong — membuka WA ke Karyawan/Yang Kerja (${staffWaPhone}).`, 'info', 4000);
     }
   };
   if (!lastReportWaText) {
     renderReport().then(doSendBoth);
   } else {
     doSendBoth();
+  }
+}
+
+function sanitizePdfText(str) {
+  return String(str ?? '')
+    .replace(/[^\x20-\x7E]/g, ch => {
+      const map = { '•': '-', '–': '-', '—': '-', '“': '"', '”': '"', '‘': "'", '’': "'", '…': '...', '×': 'x' };
+      return map[ch] || ' ';
+    })
+    .replace(/\\/g, '\\\\')
+    .replace(/\(/g, '\\(')
+    .replace(/\)/g, '\\)');
+}
+
+function wrapPdfLine(text, maxChars = 92) {
+  const s = String(text ?? '');
+  if (!s) return [''];
+  const words = s.split(/\s+/);
+  const out = [];
+  let cur = '';
+  for (const w of words) {
+    if (!cur) {
+      cur = w.length > maxChars ? w.slice(0, maxChars) : w;
+    } else if ((cur + ' ' + w).length <= maxChars) {
+      cur += ' ' + w;
+    } else {
+      out.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) out.push(cur);
+  return out;
+}
+
+function buildReportPdfBlob(reportData) {
+  const { period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details } = reportData;
+  const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+  const agentName = ($('agent')?.value || '').trim() || '-';
+  const agentNo = ($('agentNo')?.value || '').trim();
+  const address = ($('address')?.value || '').trim();
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
+  const periodLabel = periodMap[period] || 'Harian';
+  const rangeLabel = period === 'daily'
+    ? `Tanggal ${start}`
+    : period === 'weekly'
+      ? `${start} s.d. ${end}`
+      : period === 'monthly'
+        ? `Bulan ${anchor.slice(0, 7)}`
+        : `Tahun ${anchor.slice(0, 4)}`;
+
+  const lines = [];
+  lines.push({ text: 'LAPORAN TRANSAKSI, ADMIN & KOMISI', bold: true, size: 14 });
+  lines.push({ text: `${storeName} - Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`, bold: true, size: 10 });
+  if (address) lines.push({ text: `Alamat: ${address}`, bold: false, size: 9 });
+  lines.push({ text: `Periode: ${periodLabel} (${rangeLabel}) | Dicetak: ${new Date().toLocaleString('id-ID')}`, bold: false, size: 9 });
+  lines.push({ text: `Pemilik WA: ${ownerWaPhone || '-'} | Karyawan/Yang Kerja WA: ${staffWaPhone || '-'}`, bold: false, size: 9 });
+  lines.push({ text: '--------------------------------------------------------------------------------', bold: false, size: 9 });
+  lines.push({ text: `Jumlah Transaksi: ${rows.length} | Total Nominal: ${money(volume)}`, bold: true, size: 10 });
+  lines.push({ text: `Total Biaya Admin: ${money(totalAdm)} | Total Komisi Agen: ${money(totalCom)}`, bold: true, size: 10 });
+  lines.push({ text: ' ', bold: false, size: 9 });
+
+  lines.push({ text: 'RINGKASAN PER JENIS TRANSAKSI', bold: true, size: 10 });
+  const typeEntries = Object.entries(groups || {});
+  if (typeEntries.length) {
+    for (const [k, v] of typeEntries) {
+      wrapPdfLine(`* ${k}: ${v.count}x | Nom: ${money(v.amount)} | Adm: ${money(v.adminFee)} | Kom: ${money(v.commission)}`, 92)
+        .forEach(wl => lines.push({ text: wl, bold: false, size: 9 }));
+    }
+  } else {
+    lines.push({ text: 'Belum ada transaksi pada periode ini.', bold: false, size: 9 });
+  }
+  lines.push({ text: ' ', bold: false, size: 9 });
+
+  lines.push({ text: 'RINCIAN TRANSAKSI', bold: true, size: 10 });
+  if (details && details.length) {
+    details.forEach((t, idx) => {
+      const det = formatTxDetail(t);
+      const tot = calcCustomerTotalCost(t);
+      const rowText = `${idx + 1}. ${t.date} | ${t.customerName || '-'} | ${t.type}${det ? ` (${det})` : ''} | Nom ${money(t.amount)} + Adm ${money(t.adminFee || 0)} + Kom ${money(t.commission || 0)} = Total ${money(tot)}`;
+      wrapPdfLine(rowText, 94).forEach(wl => lines.push({ text: wl, bold: false, size: 8.5 }));
+    });
+  } else {
+    lines.push({ text: 'Belum ada transaksi pada periode ini.', bold: false, size: 9 });
+  }
+
+  const pageW = 595, pageH = 842, marginX = 36, topY = 800, bottomY = 42;
+  const pages = [];
+  let curOps = [];
+  let y = topY;
+
+  const startPage = () => { curOps = []; y = topY; };
+  const flushPage = () => { if (curOps.length) pages.push(curOps.join('\n')); };
+
+  startPage();
+  for (const item of lines) {
+    const sz = item.size || 9;
+    const step = Math.max(12, Math.round(sz * 1.45));
+    if (y - step < bottomY) { flushPage(); startPage(); }
+    const fontKey = item.bold ? '/F2' : '/F1';
+    curOps.push(`BT ${fontKey} ${sz} Tf ${marginX} ${y.toFixed(1)} Td (${sanitizePdfText(item.text)}) Tj ET`);
+    y -= step;
+  }
+  flushPage();
+  if (!pages.length) pages.push(`BT /F1 10 Tf ${marginX} ${topY} Td (Laporan kosong) Tj ET`);
+
+  const objects = [];
+  const totalPages = pages.length;
+  const kidsRefs = [];
+  for (let i = 0; i < totalPages; i++) kidsRefs.push(`${5 + i * 2} 0 R`);
+
+  objects[1] = '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n';
+  objects[2] = `2 0 obj\n<< /Type /Pages /Kids [${kidsRefs.join(' ')}] /Count ${totalPages} >>\nendobj\n`;
+  objects[3] = '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n';
+  objects[4] = '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n';
+
+  for (let i = 0; i < totalPages; i++) {
+    const pageObjId = 5 + i * 2;
+    const contentObjId = 6 + i * 2;
+    const streamData = pages[i];
+    const byteLen = new TextEncoder().encode(streamData).length;
+    objects[pageObjId] = `${pageObjId} 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW} ${pageH}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents ${contentObjId} 0 R >>\nendobj\n`;
+    objects[contentObjId] = `${contentObjId} 0 obj\n<< /Length ${byteLen} >>\nstream\n${streamData}\nendstream\nendobj\n`;
+  }
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  const maxObjId = 4 + totalPages * 2;
+  for (let objId = 1; objId <= maxObjId; objId++) {
+    offsets[objId] = new TextEncoder().encode(pdf).length;
+    pdf += objects[objId];
+  }
+  const xrefPos = new TextEncoder().encode(pdf).length;
+  pdf += `xref\n0 ${maxObjId + 1}\n`;
+  pdf += '0000000000 65535 f \n';
+  for (let objId = 1; objId <= maxObjId; objId++) {
+    pdf += String(offsets[objId]).padStart(10, '0') + ' 00000 n \n';
+  }
+  pdf += `trailer\n<< /Size ${maxObjId + 1} /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+function getReportFileName() {
+  const { period, anchor } = getReportBounds();
+  const suffix = period === 'daily' ? anchor : period === 'weekly' ? `mingguan-${anchor}` : period === 'monthly' ? anchor.slice(0, 7) : anchor.slice(0, 4);
+  return `laporan-brilink-${period}-${suffix}.pdf`;
+}
+
+function downloadReportPdfFile() {
+  if (!lastReportData) {
+    showToast('Belum ada data laporan untuk dibuat file PDF.', 'warn');
+    return null;
+  }
+  const blob = buildReportPdfBlob(lastReportData);
+  const fileName = getReportFileName();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  return { blob, fileName };
+}
+
+function buildPdfWaCaption(fileName) {
+  const { period, anchor, start, end } = getReportBounds();
+  const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
+  const periodLabel = periodMap[period] || 'Harian';
+  const rangeLabel = period === 'daily'
+    ? `Tanggal ${start}`
+    : period === 'weekly'
+      ? `${start} s.d. ${end}`
+      : period === 'monthly'
+        ? `Bulan ${anchor.slice(0, 7)}`
+        : `Tahun ${anchor.slice(0, 4)}`;
+  return [
+    `*LAPORAN PDF: ${storeName}*`,
+    `Periode: *${periodLabel}* (${rangeLabel})`,
+    `File PDF terunduh: *${fileName}*`,
+    `Silakan lampirkan file PDF tersebut di chat WhatsApp ini.`
+  ].join('\n');
+}
+
+async function sendReportPdfToTarget(targetObj) {
+  if (!lastReportData) await renderReport();
+  const dl = downloadReportPdfFile();
+  if (!dl) return;
+  const caption = buildPdfWaCaption(dl.fileName);
+
+  try {
+    const fileObj = new File([dl.blob], dl.fileName, { type: 'application/pdf' });
+    if (navigator.canShare && navigator.canShare({ files: [fileObj] })) {
+      await navigator.share({
+        title: dl.fileName,
+        text: caption,
+        files: [fileObj]
+      });
+      showToast(`File PDF "${dl.fileName}" siap dibagikan ke WA ${targetObj.roleLabel}.`, 'success', 4200);
+      return;
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
+  }
+
+  const url = openWaForText(targetObj.waPhone, caption);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  if (!targetObj.waPhone) {
+    showToast(`PDF "${dl.fileName}" terunduh & WA terbuka — pilih kontak ${targetObj.roleLabel.toLowerCase()} lalu lampirkan PDF.`, 'success', 5000);
+  } else {
+    showToast(`PDF "${dl.fileName}" terunduh & WA ke ${targetObj.roleLabel} (${targetObj.rawPhone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5000);
+  }
+}
+
+async function sendReportPdfViaWa() {
+  const target = getSelectedReportTarget();
+  await sendReportPdfToTarget(target);
+}
+
+async function sendReportPdfToBothWa() {
+  const ownerNorm = normalizeWaPhone(ownerWaPhone);
+  const staffNorm = normalizeWaPhone(staffWaPhone);
+  if (!ownerNorm && !staffNorm) {
+    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4200);
+    return;
+  }
+  if (!lastReportData) await renderReport();
+  const dl = downloadReportPdfFile();
+  if (!dl) return;
+  const caption = buildPdfWaCaption(dl.fileName);
+
+  if (ownerNorm && staffNorm) {
+    window.open(openWaForText(ownerNorm, caption), '_blank', 'noopener,noreferrer');
+    setTimeout(() => {
+      window.open(openWaForText(staffNorm, caption), '_blank', 'noopener,noreferrer');
+    }, 450);
+    showToast(`PDF "${dl.fileName}" terunduh! Membuka WA Pemilik (${ownerWaPhone}) & Karyawan/Yang Kerja (${staffWaPhone}) — lampirkan file PDF di chat.`, 'success', 5500);
+  } else if (ownerNorm) {
+    window.open(openWaForText(ownerNorm, caption), '_blank', 'noopener,noreferrer');
+    showToast(`PDF "${dl.fileName}" terunduh & WA Pemilik (${ownerWaPhone}) dibuka — lampirkan file PDF.`, 'info', 4500);
+  } else {
+    window.open(openWaForText(staffNorm, caption), '_blank', 'noopener,noreferrer');
+    showToast(`PDF "${dl.fileName}" terunduh & WA Karyawan/Yang Kerja (${staffWaPhone}) dibuka — lampirkan file PDF.`, 'info', 4500);
   }
 }
 
@@ -1229,6 +1475,7 @@ async function renderReport() {
         }).join('')
       : '<tr><td colspan="7" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
   }
+  lastReportData = { period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details };
   lastReportWaText = buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details });
   updateReportPrintHeader();
   updateReportTargetHint();
@@ -1237,7 +1484,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.5',
+    version: '0.5.6',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -1360,6 +1607,8 @@ function handleDelegatedClick(e) {
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
   if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
   if (target.closest('#reportWaBothBtn')) { sendReportToBothWa(); return; }
+  if (target.closest('#reportPdfWaBtn')) { sendReportPdfViaWa(); return; }
+  if (target.closest('#reportPdfBothWaBtn')) { sendReportPdfToBothWa(); return; }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
     $('customer')?.focus();
