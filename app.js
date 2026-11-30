@@ -184,6 +184,13 @@ async function hashSecret(plain, salt = 'brilink-v044') {
 
 function loadTrialLockState() {
   try {
+    const bound = getValidBoundLicense();
+    if (bound && !bound.expired) {
+      trialLimitLocked = false;
+      trialLockReason = '';
+      try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
+      return;
+    }
     const raw = localStorage.getItem(LOCK_STORAGE_KEY);
     if (!raw) { trialLimitLocked = false; trialLockReason = ''; return; }
     const st = JSON.parse(raw);
@@ -338,6 +345,18 @@ function persistTrialLock(locked, reason = '') {
 
 function loadPassConfig() {
   try {
+    const bound = getValidBoundLicense();
+    if (bound && !bound.expired) {
+      appPassHash = '';
+      appRecoveryHash = '';
+      autoLockMinutes = 0;
+      appPassEnabled = false;
+      isAppUnlocked = true;
+      trialLimitLocked = false;
+      trialLockReason = '';
+      try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
+      return;
+    }
     const raw = localStorage.getItem('brilink-app-lock');
     if (!raw) { appPassHash = ''; appRecoveryHash = ''; autoLockMinutes = 0; appPassEnabled = false; isAppUnlocked = true; return; }
     const cfg = JSON.parse(raw);
@@ -386,6 +405,11 @@ function updateLockUi() {
   if (btnRemove) btnRemove.classList.toggle('hidden', !appPassEnabled);
   if (btnLockNow) btnLockNow.classList.toggle('hidden', !appPassEnabled);
 
+  const boundLic = getValidBoundLicense();
+  if (boundLic && !boundLic.expired) {
+    trialLimitLocked = false;
+    isAppUnlocked = true;
+  }
   const shouldLock = trialLimitLocked || (appPassEnabled && !isAppUnlocked);
   syncPlanCardHighlight();
   const ov = $('lockOverlay');
@@ -393,19 +417,21 @@ function updateLockUi() {
   ov.classList.toggle('hidden', !shouldLock);
 
   const trialBanner = $('trialLimitBanner');
+  const subBox = $('subscriptionBox');
   const passTitle = $('lockTitle');
   const passDesc = $('lockPassDesc');
 
   if (shouldLock) {
     if (trialLimitLocked) {
+      if (subBox) subBox.classList.remove('hidden');
       if (trialBanner) {
         trialBanner.classList.remove('hidden');
         if ($('trialLimitMsg')) {
-          $('trialLimitMsg').textContent = trialLockReason || `Batas ${TRIAL_MAX_CUSTOMERS} nama nasabah tercapai. Aplikasi terkunci. Hubungi / kirim password ke nomor ${ACTIVATION_WA} untuk membuka aplikasi.`;
+          $('trialLimitMsg').textContent = trialLockReason || `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`;
         }
       }
       if (passTitle) passTitle.textContent = 'Aplikasi Terkunci — Aktivasi Lisensi';
-      if (passDesc) passDesc.innerHTML = `Anda telah memasukkan <strong>${TRIAL_MAX_CUSTOMERS} nama nasabah</strong>. Untuk melanjutkan penggunaan aplikasi, silakan hubungi / minta password ke nomor <strong>${ACTIVATION_WA}</strong> lalu masukkan password di bawah ini.`;
+      if (passDesc) passDesc.innerHTML = `Anda telah memasukkan <strong>${TRIAL_MAX_CUSTOMERS} nama nasabah</strong>. Setelah transfer & menerima kode aktivasi dari admin (<strong>${ACTIVATION_WA}</strong>), masukkan kode aktivasi 1 HP di bawah ini:`;
     } else {
       if (trialBanner) trialBanner.classList.add('hidden');
       if (passTitle) passTitle.textContent = 'Kunci Aplikasi';
@@ -885,6 +911,19 @@ async function refresh() {
       : (q ? '<p class="hint">Tidak ada kartu nasabah yang cocok dengan pencarian.</p>' : '<p class="hint">Belum ada kartu tersimpan.</p>');
   }
   await updateActiveCustomerBadge();
+  try {
+    const cardsNow = await all('cards');
+    const bound = getValidBoundLicense();
+    if (bound && !bound.expired) {
+      if (trialLimitLocked) persistTrialLock(false, '');
+    } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
+      if (!trialLimitLocked) {
+        persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`);
+      }
+    } else if (trialLimitLocked && cardsNow.length < TRIAL_MAX_CUSTOMERS) {
+      persistTrialLock(false, '');
+    }
+  } catch (e) {}
 }
 
 async function save() {
@@ -978,6 +1017,19 @@ async function fillCustomerOptions(preferredId) {
     else if (preferredId === '') { $('txCustomer').value = ''; }
   }
   await updateActiveCustomerBadge();
+  try {
+    const cardsNow = await all('cards');
+    const bound = getValidBoundLicense();
+    if (bound && !bound.expired) {
+      if (trialLimitLocked) persistTrialLock(false, '');
+    } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
+      if (!trialLimitLocked) {
+        persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`);
+      }
+    } else if (trialLimitLocked && cardsNow.length < TRIAL_MAX_CUSTOMERS) {
+      persistTrialLock(false, '');
+    }
+  } catch (e) {}
 }
 
 async function getRateObj(type) {
@@ -2341,7 +2393,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.5',
+    version: '0.6.6',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
