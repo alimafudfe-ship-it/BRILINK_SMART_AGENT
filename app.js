@@ -22,6 +22,9 @@ let cardFormExpanded = true;
 let lastReceiptHtml = '';
 let lastReceiptContext = null;
 let lastReportWaText = '';
+let reportRecipientMode = 'owner';
+let ownerWaPhone = '';
+let staffWaPhone = '';
 let appPassHash = '';
 let appRecoveryHash = '';
 let appPassEnabled = false;
@@ -79,6 +82,72 @@ function showToast(msg, type = 'info', ms = 3600) {
   host.appendChild(item);
   requestAnimationFrame(() => item.classList.add('show'));
   setTimeout(() => { item.classList.remove('show'); setTimeout(() => item.remove(), 260); }, ms);
+}
+
+function loadTeamContacts() {
+  try {
+    const raw = localStorage.getItem('brilink-team-wa-v055');
+    if (raw) {
+      const data = JSON.parse(raw);
+      ownerWaPhone = String(data.ownerWa || '').trim();
+      staffWaPhone = String(data.staffWa || '').trim();
+      if (['owner', 'staff'].includes(data.defaultMode)) reportRecipientMode = data.defaultMode;
+    }
+  } catch (e) {}
+  if ($('ownerWaInput')) $('ownerWaInput').value = ownerWaPhone;
+  if ($('staffWaInput')) $('staffWaInput').value = staffWaPhone;
+  if ($('reportRecipientSelect')) $('reportRecipientSelect').value = reportRecipientMode;
+  updateReportTargetHint();
+}
+
+function saveTeamContacts() {
+  ownerWaPhone = ($('ownerWaInput')?.value || '').trim();
+  staffWaPhone = ($('staffWaInput')?.value || '').trim();
+  const sel = $('reportRecipientSelect')?.value;
+  if (['owner', 'staff'].includes(sel)) reportRecipientMode = sel;
+  try {
+    localStorage.setItem('brilink-team-wa-v055', JSON.stringify({
+      ownerWa: ownerWaPhone,
+      staffWa: staffWaPhone,
+      defaultMode: reportRecipientMode
+    }));
+  } catch (e) {}
+  updateReportTargetHint();
+  showToast('Nomor WA pemilik & yang jaga/kerja tersimpan.', 'success', 3200);
+}
+
+function getSelectedReportTarget() {
+  const mode = $('reportRecipientSelect')?.value || reportRecipientMode || 'owner';
+  const ownerNorm = normalizeWaPhone(ownerWaPhone);
+  const staffNorm = normalizeWaPhone(staffWaPhone);
+  if (mode === 'staff') {
+    return {
+      mode,
+      roleLabel: 'HP Yang Kerja / Jaga',
+      rawPhone: staffWaPhone,
+      waPhone: staffNorm,
+      otherRoleLabel: 'HP Pemilik',
+      otherPhone: ownerNorm
+    };
+  }
+  return {
+    mode: 'owner',
+    roleLabel: 'HP Pemilik',
+    rawPhone: ownerWaPhone,
+    waPhone: ownerNorm,
+    otherRoleLabel: 'HP Yang Kerja / Jaga',
+    otherPhone: staffNorm
+  };
+}
+
+function updateReportTargetHint() {
+  const hintEl = $('reportTargetHint');
+  if (!hintEl) return;
+  const target = getSelectedReportTarget();
+  const ownerTxt = normalizeWaPhone(ownerWaPhone) ? ownerWaPhone : 'belum diisi';
+  const staffTxt = normalizeWaPhone(staffWaPhone) ? staffWaPhone : 'belum diisi';
+  const activeTxt = target.waPhone ? `${target.roleLabel} (${target.rawPhone})` : `${target.roleLabel} (belum diisi — pilih kontak di WA)`;
+  hintEl.textContent = `Tujuan kirim laporan saat ini: ${activeTxt}. Tersimpan — Pemilik: ${ownerTxt} · Yang kerja: ${staffTxt} (tidak dikirim ke nomor HP nasabah).`;
 }
 
 async function hashSecret(plain, salt = 'brilink-v044') {
@@ -966,6 +1035,11 @@ function getReportBounds() {
     start = anchor.slice(0, 7) + '-01';
     end = anchor.slice(0, 7) + '-' + String(new Date(Number(anchor.slice(0, 4)), Number(anchor.slice(5, 7)), 0).getDate()).padStart(2, '0');
   }
+  if (period === 'yearly') {
+    const yr = anchor.slice(0, 4);
+    start = `${yr}-01-01`;
+    end = `${yr}-12-31`;
+  }
   return { period, anchor, start, end };
 }
 
@@ -975,7 +1049,7 @@ function updateReportPrintHeader() {
   const storeName = (storeEl?.value || '').trim() || 'BRILink Smart Agent';
   const agentName = (agentEl?.value || '').trim() || '—';
   const agentNo = (agentNoEl?.value || '').trim();
-  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
   const rangeText = (rangeEl?.textContent || '').trim() || localToday();
   $('reportPrintTitle').textContent = `Laporan Transaksi & Komisi — ${storeName}`;
@@ -1006,9 +1080,15 @@ function buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAd
   const agentName = ($('agent')?.value || '').trim() || '—';
   const agentNo = ($('agentNo')?.value || '').trim();
   const address = ($('address')?.value || '').trim();
-  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
   const periodLabel = periodMap[period] || 'Harian';
-  const rangeLabel = period === 'daily' ? `Tanggal ${start}` : period === 'weekly' ? `${start} s.d. ${end}` : `Bulan ${anchor.slice(0, 7)}`;
+  const rangeLabel = period === 'daily'
+    ? `Tanggal ${start}`
+    : period === 'weekly'
+      ? `${start} s.d. ${end}`
+      : period === 'monthly'
+        ? `Bulan ${anchor.slice(0, 7)}`
+        : `Tahun ${anchor.slice(0, 4)}`;
 
   const lines = [
     `*LAPORAN TRANSAKSI, ADMIN & KOMISI*`,
@@ -1050,17 +1130,60 @@ function buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAd
   return lines.join('\n');
 }
 
+function openWaForText(waPhone, text) {
+  const encoded = encodeURIComponent(text);
+  return waPhone ? `https://wa.me/${waPhone}?text=${encoded}` : `https://api.whatsapp.com/send?text=${encoded}`;
+}
+
 function sendReportViaWa() {
+  const target = getSelectedReportTarget();
+  const doSend = () => {
+    if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
+    const url = openWaForText(target.waPhone, lastReportWaText);
+    if (!target.waPhone) {
+      showToast(`${target.roleLabel} belum diisi — membuka WhatsApp agar Anda bisa memilih kontak ${target.roleLabel.toLowerCase()}.`, 'info', 4000);
+    } else {
+      showToast(`Mengirim laporan ke ${target.roleLabel} (${target.rawPhone})…`, 'info', 3000);
+    }
+    window.open(url, '_blank', 'noopener,noreferrer');
+  };
   if (!lastReportWaText) {
-    renderReport().then(() => {
-      if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
-      const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(lastReportWaText)}`;
-      window.open(url, '_blank', 'noopener,noreferrer');
-    });
+    renderReport().then(doSend);
+  } else {
+    doSend();
+  }
+}
+
+function sendReportToBothWa() {
+  const ownerNorm = normalizeWaPhone(ownerWaPhone);
+  const staffNorm = normalizeWaPhone(staffWaPhone);
+  if (!ownerNorm && !staffNorm) {
+    showToast('Isi nomor HP Pemilik dan/atau HP Yang Kerja terlebih dahulu.', 'warn', 4000);
     return;
   }
-  const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(lastReportWaText)}`;
-  window.open(url, '_blank', 'noopener,noreferrer');
+  const doSendBoth = () => {
+    if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
+    if (ownerNorm && staffNorm) {
+      const urlOwner = openWaForText(ownerNorm, lastReportWaText);
+      const urlStaff = openWaForText(staffNorm, lastReportWaText);
+      window.open(urlOwner, '_blank', 'noopener,noreferrer');
+      setTimeout(() => {
+        window.open(urlStaff, '_blank', 'noopener,noreferrer');
+      }, 450);
+      showToast(`Membuka WA ke Pemilik (${ownerWaPhone}) & Yang Kerja (${staffWaPhone}). Jika popup kedua diblokir browser, izinkan popup untuk situs ini.`, 'success', 5000);
+    } else if (ownerNorm) {
+      window.open(openWaForText(ownerNorm, lastReportWaText), '_blank', 'noopener,noreferrer');
+      showToast(`HP Yang Kerja kosong — membuka WA ke Pemilik (${ownerWaPhone}).`, 'info', 4000);
+    } else {
+      window.open(openWaForText(staffNorm, lastReportWaText), '_blank', 'noopener,noreferrer');
+      showToast(`HP Pemilik kosong — membuka WA ke Yang Kerja (${staffWaPhone}).`, 'info', 4000);
+    }
+  };
+  if (!lastReportWaText) {
+    renderReport().then(doSendBoth);
+  } else {
+    doSendBoth();
+  }
 }
 
 async function renderReport() {
@@ -1069,7 +1192,15 @@ async function renderReport() {
   const totalCom = rows.reduce((a, t) => a + (Number(t.commission) || 0), 0);
   const totalAdm = rows.reduce((a, t) => a + (Number(t.adminFee) || 0), 0);
   const volume = rows.reduce((a, t) => a + (Number(t.amount) || 0), 0);
-  if ($('reportRange')) $('reportRange').textContent = period === 'daily' ? `Tanggal ${start}` : period === 'weekly' ? `${start} s.d. ${end}` : `Bulan ${anchor.slice(0, 7)}`;
+  if ($('reportRange')) {
+    $('reportRange').textContent = period === 'daily'
+      ? `Tanggal ${start}`
+      : period === 'weekly'
+        ? `${start} s.d. ${end}`
+        : period === 'monthly'
+          ? `Bulan ${anchor.slice(0, 7)}`
+          : `Tahun ${anchor.slice(0, 4)}`;
+  }
   if ($('reportTransactions')) $('reportTransactions').textContent = rows.length.toLocaleString('id-ID');
   if ($('reportVolume')) $('reportVolume').textContent = money(volume);
   if ($('reportAdmin')) $('reportAdmin').textContent = money(totalAdm);
@@ -1100,13 +1231,15 @@ async function renderReport() {
   }
   lastReportWaText = buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details });
   updateReportPrintHeader();
+  updateReportTargetHint();
 }
 
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.4',
+    version: '0.5.5',
     exportedAt: new Date().toISOString(),
+    teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
     transactions: await all('transactions'),
     rates: await all('rates')
@@ -1170,6 +1303,13 @@ async function importData(e) {
     for (const c of incomingCards) if (c && c.id) await put('cards', c);
     for (const t of incomingTxs) if (t && t.id) await put('transactions', t);
     for (const r of incomingRates) if (r && r.type) await put('rates', r);
+    if (parsed.teamContacts) {
+      ownerWaPhone = String(parsed.teamContacts.ownerWa || '').trim();
+      staffWaPhone = String(parsed.teamContacts.staffWa || '').trim();
+      if (['owner', 'staff'].includes(parsed.teamContacts.defaultMode)) reportRecipientMode = parsed.teamContacts.defaultMode;
+      try { localStorage.setItem('brilink-team-wa-v055', JSON.stringify({ ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode })); } catch (err2) {}
+      loadTeamContacts();
+    }
     currentCardId = incomingCards[0]?.id || null;
     await initFinance();
     await refresh();
@@ -1207,6 +1347,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#closeReceiptBtn')) { $('receiptPanel')?.classList.add('hidden'); return; }
   if (target.closest('#exportBtn')) { exportData(); return; }
   if (target.closest('#exportExcelBtn')) { exportExcelCsv(); return; }
+  if (target.closest('#saveTeamWaBtn')) { saveTeamContacts(); return; }
   if (target.closest('#savePassBtn')) { handleSetOrChangePass(); return; }
   if (target.closest('#removePassBtn')) { handleRemovePass(); return; }
   if (target.closest('#lockAppNowBtn')) { handleLockAppNow(); return; }
@@ -1218,6 +1359,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#printBtn')) { triggerPrint('card'); return; }
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
   if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
+  if (target.closest('#reportWaBothBtn')) { sendReportToBothWa(); return; }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
     $('customer')?.focus();
@@ -1292,6 +1434,18 @@ function bindEvents() {
   if ($('compactPrintToggle')) { $('compactPrintToggle').addEventListener('change', applyCompactPrintClass); }
   if ($('importInput')) { $('importInput').addEventListener('change', importData); }
   if ($('unlockForm')) { $('unlockForm').addEventListener('submit', handleUnlockSubmit); }
+  if ($('ownerWaInput')) {
+    $('ownerWaInput').addEventListener('input', e => { ownerWaPhone = (e.target.value || '').trim(); updateReportTargetHint(); });
+  }
+  if ($('staffWaInput')) {
+    $('staffWaInput').addEventListener('input', e => { staffWaPhone = (e.target.value || '').trim(); updateReportTargetHint(); });
+  }
+  if ($('reportRecipientSelect')) {
+    $('reportRecipientSelect').addEventListener('change', e => {
+      reportRecipientMode = ['owner', 'staff'].includes(e.target.value) ? e.target.value : 'owner';
+      updateReportTargetHint();
+    });
+  }
   if ($('txCustomer')) {
     $('txCustomer').addEventListener('change', async e => {
       const id = e.target.value;
@@ -1332,6 +1486,7 @@ async function bootApp() {
   if (appBooted) return;
   appBooted = true;
   bindEvents();
+  loadTeamContacts();
   loadTrialLockState();
   loadPassConfig();
   updateLockUi();
