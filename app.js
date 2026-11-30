@@ -796,6 +796,8 @@ async function initFinance() {
   }
   if ($('txDate')) $('txDate').value = localToday();
   if ($('reportDate')) $('reportDate').value = localToday();
+  if ($('reportStartDate')) $('reportStartDate').value = localToday();
+  if ($('reportEndDate')) $('reportEndDate').value = localToday();
   renderTxDynamicFields();
   await fillCustomerOptions(currentCardId || '');
   await updateSuggestedRates();
@@ -885,25 +887,195 @@ function buildReceiptWaText(ctx) {
   return lines.join('\n');
 }
 
-function getReceiptFileName(ctx) {
+function getReceiptFileName(ctx, ext = 'jpg') {
   const safeCust = String(ctx?.item?.customerName || 'nasabah')
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '') || 'nasabah';
   const dt = String(ctx?.item?.date || localToday()).replace(/[^0-9-]/g, '');
-  return `bukti-transaksi-${safeCust}-${dt}.pdf`;
+  return `bukti-transaksi-${safeCust}-${dt}.${ext}`;
+}
+
+function wrapCanvasText(ctx2d, text, maxW) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return ['-'];
+  const words = raw.split(/\s+/);
+  const lines = [];
+  let cur = '';
+  for (const w of words) {
+    const test = cur ? `${cur} ${w}` : w;
+    if (ctx2d.measureText(test).width <= maxW) {
+      cur = test;
+    } else {
+      if (cur) lines.push(cur);
+      cur = w;
+    }
+  }
+  if (cur) lines.push(cur);
+  return lines.length ? lines : ['-'];
+}
+
+function buildReceiptJpegBlob(ctx) {
+  return new Promise((resolve, reject) => {
+    try {
+      const { item, storeName, agentName, agentNo, address, markResult, trxCode, issuedAt } = ctx;
+      const det = formatTxDetail(item) || '-';
+      const amt = Number(item.amount) || 0;
+      const adm = Number(item.adminFee) || 0;
+      const com = Number(item.commission) || 0;
+      const totalBiaya = amt + adm + com;
+      const prog = markResult ? `${markResult.total}/${markResult.max}` : '-';
+      const codeStr = trxCode || item.trxCode || '-';
+      const timeStr = issuedAt || new Date(item.createdAt || Date.now()).toLocaleString('id-ID');
+
+      const W = 820;
+      const padX = 44;
+      const contentW = W - padX * 2;
+      const labelW = 240;
+      const valW = contentW - labelW;
+
+      const probe = document.createElement('canvas');
+      const pCtx = probe.getContext('2d');
+      pCtx.font = 'bold 20px system-ui, Segoe UI, Arial, sans-serif';
+      const addrLines = address ? wrapCanvasText(pCtx, `Alamat: ${address}`, contentW) : [];
+
+      const rowsData = [
+        { label: 'Kode Catatan', val: codeStr, bold: true },
+        { label: 'Tanggal & Waktu', val: `${item.date || localToday()} · ${timeStr}`, bold: false },
+        { label: 'Nasabah', val: item.customerName || '-', bold: true },
+        { label: 'Jenis Transaksi', val: item.type || '-', bold: true },
+        { label: 'Tujuan / Keterangan', val: det, bold: false },
+        { label: 'Nominal', val: money(amt), bold: false, right: true },
+        { label: 'Biaya Admin', val: money(adm), bold: false, right: true },
+        { label: 'Komisi Agen', val: money(com), bold: false, right: true },
+        { label: 'Total Biaya', val: money(totalBiaya), bold: true, right: true, highlight: true },
+        { label: 'Progres Kartu', val: prog, bold: true, right: true }
+      ];
+
+      const computedRows = rowsData.map(r => {
+        pCtx.font = `${r.bold ? 'bold ' : ''}21px system-ui, Segoe UI, Arial, sans-serif`;
+        const vLines = wrapCanvasText(pCtx, r.val, valW - 28);
+        const rh = Math.max(46, vLines.length * 28 + 20);
+        return { ...r, vLines, rh };
+      });
+
+      const headerH = 158 + addrLines.length * 25;
+      const tableH = computedRows.reduce((s, r) => s + r.rh, 0);
+      const footerH = 74;
+      const H = headerH + tableH + footerH;
+
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = H;
+      const c = canvas.getContext('2d');
+
+      // Solid white background
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, W, H);
+
+      // Outer border frame
+      c.strokeStyle = '#94a3b8';
+      c.lineWidth = 2;
+      c.strokeRect(14, 14, W - 28, H - 28);
+
+      // Subtle diagonal security watermark
+      c.save();
+      c.translate(W / 2, H / 2);
+      c.rotate(-Math.PI / 7);
+      c.font = 'bold 42px system-ui, Segoe UI, Arial, sans-serif';
+      c.fillStyle = 'rgba(11, 93, 168, 0.055)';
+      c.textAlign = 'center';
+      c.fillText(`${storeName || 'BRILINK SMART AGENT'} · ${codeStr}`, 0, 0);
+      c.restore();
+
+      // Kop Surat
+      let y = 54;
+      c.textAlign = 'left';
+      c.fillStyle = '#0b5da8';
+      c.font = 'bold 26px system-ui, Segoe UI, Arial, sans-serif';
+      c.fillText('BUKTI CATATAN TRANSAKSI', padX, y);
+
+      y += 32;
+      c.fillStyle = '#0f172a';
+      c.font = 'bold 23px system-ui, Segoe UI, Arial, sans-serif';
+      c.fillText(storeName || 'NAMA TOKO', padX, y);
+
+      y += 26;
+      c.fillStyle = '#334155';
+      c.font = '20px system-ui, Segoe UI, Arial, sans-serif';
+      c.fillText(`Agen: ${agentName || '-'}${agentNo ? ` (${agentNo})` : ''}`, padX, y);
+
+      for (const al of addrLines) {
+        y += 24;
+        c.fillText(al, padX, y);
+      }
+
+      y += 18;
+      c.strokeStyle = '#0b5da8';
+      c.lineWidth = 3.5;
+      c.beginPath(); c.moveTo(padX, y); c.lineTo(W - padX, y); c.stroke();
+      y += 6;
+      c.lineWidth = 1.2;
+      c.beginPath(); c.moveTo(padX, y); c.lineTo(W - padX, y); c.stroke();
+      y += 22;
+
+      // Boxed Table
+      for (const r of computedRows) {
+        c.fillStyle = '#f1f5f9';
+        c.fillRect(padX, y, labelW, r.rh);
+        c.fillStyle = r.highlight ? '#e0f2fe' : '#ffffff';
+        c.fillRect(padX + labelW, y, valW, r.rh);
+
+        c.strokeStyle = '#334155';
+        c.lineWidth = 1.5;
+        c.strokeRect(padX, y, labelW, r.rh);
+        c.strokeRect(padX + labelW, y, valW, r.rh);
+
+        c.fillStyle = '#334155';
+        c.font = 'bold 20px system-ui, Segoe UI, Arial, sans-serif';
+        c.textAlign = 'left';
+        c.fillText(r.label, padX + 14, y + 30);
+
+        c.fillStyle = r.highlight ? '#0b5da8' : '#0f172a';
+        c.font = `${r.bold ? 'bold ' : ''}21px system-ui, Segoe UI, Arial, sans-serif`;
+        c.textAlign = r.right ? 'right' : 'left';
+        let ty = y + 30;
+        for (const ln of r.vLines) {
+          const tx = r.right ? (padX + contentW - 14) : (padX + labelW + 14);
+          c.fillText(ln, tx, ty);
+          ty += 27;
+        }
+        y += r.rh;
+      }
+
+      y += 30;
+      c.textAlign = 'left';
+      c.fillStyle = '#475569';
+      c.font = '18px system-ui, Segoe UI, Arial, sans-serif';
+      c.fillText('Dokumen catatan transaksi agen (bukan struk resmi bank).', padX, y);
+
+      canvas.toBlob(blob => {
+        if (blob) resolve(blob);
+        else reject(new Error('Gagal membuat gambar JPEG'));
+      }, 'image/jpeg', 0.94);
+    } catch (err) {
+      reject(err);
+    }
+  });
 }
 
 function buildReceiptPdfBlob(ctx) {
-  const { item, storeName, agentName, agentNo, address, markResult } = ctx;
+  const { item, storeName, agentName, agentNo, address, markResult, trxCode, issuedAt } = ctx;
   const det = formatTxDetail(item) || '-';
   const amt = Number(item.amount) || 0;
   const adm = Number(item.adminFee) || 0;
   const com = Number(item.commission) || 0;
   const totalBiaya = amt + adm + com;
   const prog = markResult ? `${markResult.total}/${markResult.max}` : '-';
+  const codeStr = trxCode || item.trxCode || '-';
+  const timeStr = issuedAt || new Date(item.createdAt || Date.now()).toLocaleString('id-ID');
 
-  const pageW = 420.94; // A5 portrait for clean receipt layout
+  const pageW = 420.94;
   const pageH = 595.28;
   const marginX = 28;
   const contentW = pageW - marginX * 2;
@@ -946,7 +1118,6 @@ function buildReceiptPdfBlob(ctx) {
     }
   };
 
-  // Kop Surat Bukti Catatan Transaksi
   drawText('BUKTI CATATAN TRANSAKSI', marginX, y, { size: 13, bold: true, color: [0.04, 0.36, 0.66] });
   y -= 16;
   drawText(storeName || 'NAMA TOKO', marginX, y, { size: 11, bold: true, color: [0.07, 0.1, 0.16] });
@@ -960,17 +1131,17 @@ function buildReceiptPdfBlob(ctx) {
       y -= 11;
     }
   }
-  drawText(`Tanggal: ${item.date || localToday()}`, marginX, y, { size: 8.8, bold: true, color: [0.15, 0.2, 0.28] });
+  drawText(`Kode: ${codeStr}  |  ${item.date || localToday()} (${timeStr})`, marginX, y, { size: 8.5, bold: true, color: [0.15, 0.2, 0.28] });
   y -= 6;
   drawLine(marginX, y, marginX + contentW, y, { width: 1.6, color: [0.04, 0.36, 0.66] });
   y -= 3;
   drawLine(marginX, y, marginX + contentW, y, { width: 0.6, color: [0.04, 0.36, 0.66] });
   y -= 14;
 
-  // Tabel Kotak Rincian Bukti
   const labelW = 132;
   const valW = contentW - labelW;
   const rowsData = [
+    { label: 'Kode Catatan', val: codeStr, boldVal: true, fillVal: [1, 1, 1] },
     { label: 'Nasabah', val: item.customerName || '-', boldVal: true, fillVal: [1, 1, 1] },
     { label: 'Jenis Transaksi', val: item.type || '-', boldVal: true, fillVal: [1, 1, 1] },
     { label: 'Tujuan / Keterangan', val: det, boldVal: false, fillVal: [1, 1, 1] },
@@ -984,7 +1155,7 @@ function buildReceiptPdfBlob(ctx) {
   for (const r of rowsData) {
     const vLines = wrapPdfByWidth(r.val, valW - 14, 9, r.boldVal);
     const lLines = wrapPdfByWidth(r.label, labelW - 14, 8.8, true);
-    const rh = Math.max(22, Math.max(vLines.length, lLines.length) * 11.5 + 8);
+    const rh = Math.max(21, Math.max(vLines.length, lLines.length) * 11.2 + 7);
     drawBox(marginX, y, labelW, rh, { fill: [0.95, 0.97, 1.0], stroke: [0.2, 0.28, 0.38], lineWidth: 0.65 });
     drawBox(marginX + labelW, y, valW, rh, { fill: r.fillVal, stroke: [0.2, 0.28, 0.38], lineWidth: 0.65 });
     drawCellText(lLines, marginX, y, labelW, rh, { size: 8.8, bold: true, align: 'left', color: [0.18, 0.25, 0.34] });
@@ -992,7 +1163,7 @@ function buildReceiptPdfBlob(ctx) {
     y -= rh;
   }
 
-  y -= 14;
+  y -= 13;
   drawText('Catatan transaksi agen (bukan struk resmi bank).', marginX, y, { size: 8, bold: false, color: [0.38, 0.44, 0.52] });
 
   const streamData = ops.join('\n');
@@ -1024,52 +1195,75 @@ function buildReceiptPdfBlob(ctx) {
   return new Blob([pdf], { type: 'application/pdf' });
 }
 
+async function generateReceiptAsset(ctx) {
+  const fmt = ($('receiptFormatSelect')?.value || 'jpeg').toLowerCase();
+  if (fmt === 'pdf') {
+    return {
+      blob: buildReceiptPdfBlob(ctx),
+      fileName: getReceiptFileName(ctx, 'pdf'),
+      mime: 'application/pdf',
+      label: 'PDF'
+    };
+  }
+  const blob = await buildReceiptJpegBlob(ctx);
+  return {
+    blob,
+    fileName: getReceiptFileName(ctx, 'jpg'),
+    mime: 'image/jpeg',
+    label: 'JPEG'
+  };
+}
+
+async function downloadReceiptFile() {
+  if (!lastReceiptContext) {
+    showToast('Belum ada bukti transaksi yang dibuat.', 'warn');
+    return;
+  }
+  const asset = await generateReceiptAsset(lastReceiptContext);
+  triggerBlobDownload(asset.blob, asset.fileName);
+  showToast(`File bukti ${asset.label} "${asset.fileName}" berhasil diunduh.`, 'success', 4200);
+}
+
 async function sendReceiptViaWa() {
   if (!lastReceiptContext) {
     showToast('Belum ada bukti transaksi yang dibuat.', 'warn');
     return;
   }
   const ctx = lastReceiptContext;
-  const blob = buildReceiptPdfBlob(ctx);
-  const fileName = getReceiptFileName(ctx);
-  triggerBlobDownload(blob, fileName);
+  const asset = await generateReceiptAsset(ctx);
+  triggerBlobDownload(asset.blob, asset.fileName);
 
   const caption = [
-    `*BUKTI CATATAN TRANSAKSI (PDF)*`,
+    `*BUKTI CATATAN TRANSAKSI (${asset.label})*`,
     `Toko: *${ctx.storeName}*`,
+    `Kode: *${ctx.trxCode || ctx.item.trxCode || '-'}*`,
     `Nasabah: *${ctx.item.customerName || '-'}*`,
     `Jenis: ${ctx.item.type}`,
     `Total Biaya: *${money((Number(ctx.item.amount) || 0) + (Number(ctx.item.adminFee) || 0) + (Number(ctx.item.commission) || 0))}*`,
-    `File PDF: *${fileName}*`
+    `File ${asset.label}: *${asset.fileName}*`
   ].join('\n');
 
   const phoneWa = normalizeWaPhone(ctx.phone);
-  const status = await shareOrOpenPdfOnWa(phoneWa, fileName, blob, caption);
-  if (status === 'aborted') return;
-  if (status === 'shared_file') {
-    showToast(`File PDF "${fileName}" diunduh & dibagikan ke WhatsApp.`, 'success', 4500);
-    return;
+  try {
+    if (typeof File !== 'undefined' && navigator.share) {
+      const fileObj = new File([asset.blob], asset.fileName, { type: asset.mime });
+      if (!navigator.canShare || navigator.canShare({ files: [fileObj] })) {
+        await navigator.share({ title: asset.fileName, text: caption, files: [fileObj] });
+        showToast(`File ${asset.label} "${asset.fileName}" diunduh & dibagikan ke WhatsApp.`, 'success', 4500);
+        return;
+      }
+    }
+  } catch (err) {
+    if (err && err.name === 'AbortError') return;
   }
-  if (!phoneWa) {
-    showToast(`File PDF "${fileName}" terunduh — pilih kontak nasabah di WhatsApp lalu lampirkan file PDF tersebut.`, 'info', 5500);
-  } else {
-    showToast(`File PDF "${fileName}" terunduh & WhatsApp nasabah (${ctx.phone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5500);
-  }
-}
 
-function buildReceiptHtml(item, card, markResult) {
-  const storeName = ($('storeName')?.value || '').trim() || card.storeName || 'BRILink Smart Agent';
-  const agentName = ($('agent')?.value || '').trim() || card.agent || '—';
-  const agentNo = ($('agentNo')?.value || '').trim() || card.agentNo || '';
-  const address = ($('address')?.value || '').trim() || card.address || '';
-  const phone = card.phone || ($('phone')?.value || '').trim() || '';
-  lastReceiptContext = { item, card, markResult, storeName, agentName, agentNo, address, phone };
-  const det = formatTxDetail(item);
-  const amt = Number(item.amount) || 0;
-  const adm = Number(item.adminFee) || 0;
-  const com = Number(item.commission) || 0;
-  const totalBiaya = amt + adm + com;
-  return `<div class="receipt-box"><div class="receipt-head"><strong>${esc(storeName)}</strong><small>Agen: ${esc(agentName)}${agentNo ? ` (${esc(agentNo)})` : ''}</small>${address ? `<small>${esc(address)}</small>` : ''}<small>Bukti Catatan Transaksi · ${esc(item.date)}</small></div><div class="receipt-rows"><div><span>Nasabah</span><b>${esc(item.customerName || '—')}</b></div><div><span>Jenis</span><b>${esc(item.type)}</b></div>${det ? `<div><span>Tujuan / Ket.</span><b>${esc(det)}</b></div>` : ''}<div><span>Nominal</span><b>${money(amt)}</b></div><div><span>Biaya Admin</span><b>${money(adm)}</b></div><div><span>Komisi Agen</span><b>${money(com)}</b></div><div class="receipt-total"><span>Total Biaya</span><b>${money(totalBiaya)}</b></div><div><span>Progres Kartu</span><b>${markResult ? `${markResult.total}/${markResult.max}` : '—'}</b></div></div><p class="receipt-foot">Dokumen catatan transaksi agen. Bukan struk resmi bank.</p></div>`;
+  const url = openWaForText(phoneWa, caption);
+  window.open(url, '_blank', 'noopener,noreferrer');
+  if (!phoneWa) {
+    showToast(`File ${asset.label} "${asset.fileName}" terunduh — pilih kontak nasabah di WhatsApp lalu lampirkan file tersebut.`, 'info', 5500);
+  } else {
+    showToast(`File ${asset.label} "${asset.fileName}" terunduh & WhatsApp nasabah (${ctx.phone}) dibuka — lampirkan file tersebut.`, 'success', 5500);
+  }
 }
 
 function showReceiptPreview(html) {
@@ -1078,12 +1272,16 @@ function showReceiptPreview(html) {
   if ($('receiptPanel')) { $('receiptPanel').classList.remove('hidden'); }
 }
 
-function printReceipt() {
+function printReceipt(thermal = false) {
   if (!lastReceiptHtml) { showToast('Belum ada bukti transaksi yang dibuat.', 'warn'); return; }
   applyCompactPrintClass();
-  document.body.classList.remove('print-report');
+  document.body.classList.remove('print-report', 'print-receipt', 'print-thermal');
   document.body.classList.add('print-receipt');
-  const cleanup = () => { document.body.classList.remove('print-receipt'); window.removeEventListener('afterprint', cleanup); };
+  if (thermal) document.body.classList.add('print-thermal');
+  const cleanup = () => {
+    document.body.classList.remove('print-receipt', 'print-thermal');
+    window.removeEventListener('afterprint', cleanup);
+  };
   window.addEventListener('afterprint', cleanup);
   window.print();
   setTimeout(cleanup, 1000);
@@ -1118,7 +1316,8 @@ async function addTransaction() {
     if (!card) { showToast('Data nasabah tidak ditemukan.', 'error'); return; }
     if (currentCardId !== customerId) { fill(card, 'edit'); }
     const detailText = [detailPrimary, detailSecondary].filter(Boolean).join(' · ');
-    const item = { id: genId('tx'), customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, createdAt: Date.now() };
+    const trxCode = `TRX-${date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
+    const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, createdAt: Date.now() };
     await put('transactions', item);
     const markResult = await autoAdvanceCustomerMark(customerId);
     showReceiptPreview(buildReceiptHtml(item, card, markResult));
@@ -1218,6 +1417,12 @@ function getReportBounds() {
     start = `${yr}-01-01`;
     end = `${yr}-12-31`;
   }
+  if (period === 'custom') {
+    const s = $('reportStartDate')?.value || anchor;
+    const e = $('reportEndDate')?.value || s;
+    start = s <= e ? s : e;
+    end = s <= e ? e : s;
+  }
   return { period, anchor, start, end };
 }
 
@@ -1228,7 +1433,7 @@ function updateReportPrintHeader() {
   const agentName = (agentEl?.value || '').trim() || '—';
   const agentNo = (agentNoEl?.value || '').trim();
   const address = (addrEl?.value || '').trim();
-  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
   const rangeText = (rangeEl?.textContent || '').trim() || localToday();
   $('reportPrintTitle').textContent = 'Laporan Transaksi & Komisi — BRILink Smart Agent';
@@ -1262,11 +1467,11 @@ function buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAd
   const agentName = ($('agent')?.value || '').trim() || '—';
   const agentNo = ($('agentNo')?.value || '').trim();
   const address = ($('address')?.value || '').trim();
-  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[period] || 'Harian';
   const rangeLabel = period === 'daily'
     ? `Tanggal ${start}`
-    : period === 'weekly'
+    : (period === 'weekly' || period === 'custom')
       ? `${start} s.d. ${end}`
       : period === 'monthly'
         ? `Bulan ${anchor.slice(0, 7)}`
@@ -1455,11 +1660,11 @@ function buildReportPdfBlob(reportData) {
   const agentName = ($('agent')?.value || '').trim() || '-';
   const agentNo = ($('agentNo')?.value || '').trim() || '-';
   const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
-  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[period] || 'Harian';
   const rangeLabel = period === 'daily'
     ? `Tanggal ${start}`
-    : period === 'weekly'
+    : (period === 'weekly' || period === 'custom')
       ? `${start} s.d. ${end}`
       : period === 'monthly'
         ? `Bulan ${anchor.slice(0, 7)}`
@@ -1570,7 +1775,20 @@ function buildReportPdfBlob(reportData) {
     drawText(metrics[i].label, bx + 10, by - 13, { size: 8, bold: false, color: [0.33, 0.4, 0.48] });
     drawText(metrics[i].val, bx + 10, by - 28, { size: 11.5, bold: true, color: [0.04, 0.36, 0.66] });
   }
-  y -= (cardH * 2 + gapY + 16);
+  y -= (cardH * 2 + gapY + 10);
+
+  let pdfCashIn = 0, pdfCashOut = 0;
+  for (const t of rows) {
+    const amt = Number(t.amount) || 0, adm = Number(t.adminFee) || 0, com = Number(t.commission) || 0;
+    if (t.type === 'Tarik tunai') { pdfCashOut += amt; pdfCashIn += (adm + com); }
+    else { pdfCashIn += (amt + adm + com); }
+  }
+  const pdfCashNet = pdfCashIn - pdfCashOut;
+  const cashBoxH = 26;
+  drawBox(marginL, y, contentW, cashBoxH, { fill: [0.93, 0.99, 0.96], stroke: [0.2, 0.65, 0.45], lineWidth: 0.7 });
+  const cashLine = `Rekap Kas Laci: Kas Masuk ${money(pdfCashIn)}  |  Kas Keluar (Tarik Tunai) ${money(pdfCashOut)}  |  Selisih Kas Bersih ${(pdfCashNet < 0 ? '-' : '') + money(Math.abs(pdfCashNet))}`;
+  drawText(cashLine, marginL + 9, y - 16.5, { size: 8.2, bold: true, color: [0.03, 0.37, 0.27] });
+  y -= (cashBoxH + 14);
 
   // ===== TABEL 1: RINCIAN BERDASARKAN JENIS TRANSAKSI (DENGAN KOLOM NO) =====
   drawText('Rincian berdasarkan jenis transaksi', marginL, y, { size: 10, bold: true, color: [0.09, 0.13, 0.2] });
@@ -1796,11 +2014,11 @@ async function ensureReportReadyAndDownloadPdf() {
 function buildPdfWaCaption(fileName, targetRoleLabel) {
   const { period, anchor, start, end } = getReportBounds();
   const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
-  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[period] || 'Harian';
   const rangeLabel = period === 'daily'
     ? `Tanggal ${start}`
-    : period === 'weekly'
+    : (period === 'weekly' || period === 'custom')
       ? `${start} s.d. ${end}`
       : period === 'monthly'
         ? `Bulan ${anchor.slice(0, 7)}`
@@ -1894,10 +2112,27 @@ async function renderReport() {
           ? `Bulan ${anchor.slice(0, 7)}`
           : `Tahun ${anchor.slice(0, 4)}`;
   }
+  let cashIn = 0;
+  let cashOut = 0;
+  for (const t of rows) {
+    const amt = Number(t.amount) || 0;
+    const adm = Number(t.adminFee) || 0;
+    const com = Number(t.commission) || 0;
+    if (t.type === 'Tarik tunai') {
+      cashOut += amt;
+      cashIn += (adm + com);
+    } else {
+      cashIn += (amt + adm + com);
+    }
+  }
+  const cashNet = cashIn - cashOut;
   if ($('reportTransactions')) $('reportTransactions').textContent = rows.length.toLocaleString('id-ID');
   if ($('reportVolume')) $('reportVolume').textContent = money(volume);
   if ($('reportAdmin')) $('reportAdmin').textContent = money(totalAdm);
   if ($('reportCommission')) $('reportCommission').textContent = money(totalCom);
+  if ($('cashInTotal')) $('cashInTotal').textContent = money(cashIn);
+  if ($('cashOutTotal')) $('cashOutTotal').textContent = money(cashOut);
+  if ($('cashNetTotal')) $('cashNetTotal').textContent = (cashNet < 0 ? '-' : '') + money(Math.abs(cashNet));
   const groups = {};
   for (const t of rows) {
     const k = t.type;
@@ -1931,7 +2166,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.1',
+    version: '0.6.2',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -2022,8 +2257,20 @@ function handleDelegatedClick(e) {
     renderTransactions();
     return;
   }
+  if (target.closest('#downloadReceiptBtn')) { downloadReceiptFile(); return; }
   if (target.closest('#sendWaReceiptBtn')) { sendReceiptViaWa(); return; }
-  if (target.closest('#printReceiptBtn')) { printReceipt(); return; }
+  if (target.closest('#printReceiptBtn')) { printReceipt(false); return; }
+  if (target.closest('#printThermalBtn')) { printReceipt(true); return; }
+  if (target.closest('#toggleGuideBtn')) {
+    const box = $('guideCollapseBox');
+    const btn = $('toggleGuideBtn');
+    if (box && btn) {
+      const open = box.classList.toggle('hidden');
+      btn.textContent = open ? 'Buka Panduan' : 'Tutup Panduan';
+      btn.setAttribute('aria-expanded', String(!open));
+    }
+    return;
+  }
   if (target.closest('#closeReceiptBtn')) { $('receiptPanel')?.classList.add('hidden'); return; }
   if (target.closest('#exportBtn')) { exportData(); return; }
   if (target.closest('#exportExcelBtn')) { exportExcelCsv(); return; }
@@ -2134,8 +2381,17 @@ function bindEvents() {
     });
   }
   if ($('txType')) { $('txType').addEventListener('change', () => { renderTxDynamicFields(); updateSuggestedRates(); }); }
-  if ($('reportPeriod')) { $('reportPeriod').addEventListener('change', renderReport); }
+  if ($('reportPeriod')) {
+    $('reportPeriod').addEventListener('change', () => {
+      const isCustom = $('reportPeriod').value === 'custom';
+      $('reportCustomRangeBox')?.classList.toggle('hidden', !isCustom);
+      $('reportAnchorField')?.classList.toggle('hidden', isCustom);
+      renderReport();
+    });
+  }
   if ($('reportDate')) { $('reportDate').addEventListener('change', renderReport); }
+  if ($('reportStartDate')) { $('reportStartDate').addEventListener('change', renderReport); }
+  if ($('reportEndDate')) { $('reportEndDate').addEventListener('change', renderReport); }
 }
 
 async function checkRealConnection() {
