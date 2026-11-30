@@ -74,7 +74,7 @@ function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 }
 
-function showToast(msg, type = 'info', ms = 3600) {
+function showToast(msg, type = 'info', ms = 3800) {
   const host = $('toastContainer');
   if (!host) { console.log(msg); return; }
   const item = document.createElement('div');
@@ -1198,7 +1198,7 @@ function sanitizePdfText(str) {
     .replace(/\)/g, '\\)');
 }
 
-function wrapPdfLine(text, maxChars = 92) {
+function wrapPdfLine(text, maxChars = 90) {
   const s = String(text ?? '');
   if (!s) return [''];
   const words = s.split(/\s+/);
@@ -1249,7 +1249,7 @@ function buildReportPdfBlob(reportData) {
   const typeEntries = Object.entries(groups || {});
   if (typeEntries.length) {
     for (const [k, v] of typeEntries) {
-      wrapPdfLine(`* ${k}: ${v.count}x | Nom: ${money(v.amount)} | Adm: ${money(v.adminFee)} | Kom: ${money(v.commission)}`, 92)
+      wrapPdfLine(`* ${k}: ${v.count}x | Nom: ${money(v.amount)} | Adm: ${money(v.adminFee)} | Kom: ${money(v.commission)}`, 90)
         .forEach(wl => lines.push({ text: wl, bold: false, size: 9 }));
     }
   } else {
@@ -1263,7 +1263,7 @@ function buildReportPdfBlob(reportData) {
       const det = formatTxDetail(t);
       const tot = calcCustomerTotalCost(t);
       const rowText = `${idx + 1}. ${t.date} | ${t.customerName || '-'} | ${t.type}${det ? ` (${det})` : ''} | Nom ${money(t.amount)} + Adm ${money(t.adminFee || 0)} + Kom ${money(t.commission || 0)} = Total ${money(tot)}`;
-      wrapPdfLine(rowText, 94).forEach(wl => lines.push({ text: wl, bold: false, size: 8.5 }));
+      wrapPdfLine(rowText, 92).forEach(wl => lines.push({ text: wl, bold: false, size: 8.5 }));
     });
   } else {
     lines.push({ text: 'Belum ada transaksi pada periode ini.', bold: false, size: 9 });
@@ -1332,25 +1332,35 @@ function getReportFileName() {
   return `laporan-brilink-${period}-${suffix}.pdf`;
 }
 
-function downloadReportPdfFile() {
+function triggerBlobDownload(blob, fileName) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = fileName;
+  a.style.display = 'none';
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => {
+    a.remove();
+    URL.revokeObjectURL(url);
+  }, 5000);
+}
+
+async function ensureReportReadyAndDownloadPdf() {
+  if (!lastReportData) {
+    await renderReport();
+  }
   if (!lastReportData) {
     showToast('Belum ada data laporan untuk dibuat file PDF.', 'warn');
     return null;
   }
   const blob = buildReportPdfBlob(lastReportData);
   const fileName = getReportFileName();
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = fileName;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 4000);
+  triggerBlobDownload(blob, fileName);
   return { blob, fileName };
 }
 
-function buildPdfWaCaption(fileName) {
+function buildPdfWaCaption(fileName, targetRoleLabel) {
   const { period, anchor, start, end } = getReportBounds();
   const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
   const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
@@ -1364,17 +1374,24 @@ function buildPdfWaCaption(fileName) {
         : `Tahun ${anchor.slice(0, 4)}`;
   return [
     `*LAPORAN PDF: ${storeName}*`,
+    `Kepada: *${targetRoleLabel}*`,
     `Periode: *${periodLabel}* (${rangeLabel})`,
-    `File PDF terunduh: *${fileName}*`,
-    `Silakan lampirkan file PDF tersebut di chat WhatsApp ini.`
+    `File PDF: *${fileName}*`,
+    `File PDF laporan telah diunduh — silakan lampirkan file tersebut di chat WA ini.`
   ].join('\n');
 }
 
-async function sendReportPdfToTarget(targetObj) {
-  if (!lastReportData) await renderReport();
-  const dl = downloadReportPdfFile();
+async function downloadReportPdfOnly() {
+  const dl = await ensureReportReadyAndDownloadPdf();
   if (!dl) return;
-  const caption = buildPdfWaCaption(dl.fileName);
+  showToast(`File PDF "${dl.fileName}" berhasil diunduh.`, 'success', 4200);
+}
+
+async function sendReportPdfViaWa() {
+  const target = getSelectedReportTarget();
+  const dl = await ensureReportReadyAndDownloadPdf();
+  if (!dl) return;
+  const caption = buildPdfWaCaption(dl.fileName, target.roleLabel);
 
   try {
     const fileObj = new File([dl.blob], dl.fileName, { type: 'application/pdf' });
@@ -1384,51 +1401,48 @@ async function sendReportPdfToTarget(targetObj) {
         text: caption,
         files: [fileObj]
       });
-      showToast(`File PDF "${dl.fileName}" siap dibagikan ke WA ${targetObj.roleLabel}.`, 'success', 4200);
+      showToast(`File PDF "${dl.fileName}" diunduh & siap dibagikan ke WA ${target.roleLabel}.`, 'success', 4500);
       return;
     }
   } catch (err) {
     if (err && err.name === 'AbortError') return;
   }
 
-  const url = openWaForText(targetObj.waPhone, caption);
+  const url = openWaForText(target.waPhone, caption);
   window.open(url, '_blank', 'noopener,noreferrer');
-  if (!targetObj.waPhone) {
-    showToast(`PDF "${dl.fileName}" terunduh & WA terbuka — pilih kontak ${targetObj.roleLabel.toLowerCase()} lalu lampirkan PDF.`, 'success', 5000);
+  if (!target.waPhone) {
+    showToast(`File PDF "${dl.fileName}" terunduh & WA terbuka — pilih kontak ${target.roleLabel.toLowerCase()} lalu lampirkan file PDF.`, 'success', 5500);
   } else {
-    showToast(`PDF "${dl.fileName}" terunduh & WA ke ${targetObj.roleLabel} (${targetObj.rawPhone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5000);
+    showToast(`File PDF "${dl.fileName}" terunduh & WA ${target.roleLabel} (${target.rawPhone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5500);
   }
-}
-
-async function sendReportPdfViaWa() {
-  const target = getSelectedReportTarget();
-  await sendReportPdfToTarget(target);
 }
 
 async function sendReportPdfToBothWa() {
   const ownerNorm = normalizeWaPhone(ownerWaPhone);
   const staffNorm = normalizeWaPhone(staffWaPhone);
   if (!ownerNorm && !staffNorm) {
-    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4200);
+    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4500);
     return;
   }
-  if (!lastReportData) await renderReport();
-  const dl = downloadReportPdfFile();
+  const dl = await ensureReportReadyAndDownloadPdf();
   if (!dl) return;
-  const caption = buildPdfWaCaption(dl.fileName);
 
   if (ownerNorm && staffNorm) {
-    window.open(openWaForText(ownerNorm, caption), '_blank', 'noopener,noreferrer');
+    const capOwner = buildPdfWaCaption(dl.fileName, `Pemilik (${ownerWaPhone})`);
+    const capStaff = buildPdfWaCaption(dl.fileName, `Karyawan / Yang Kerja (${staffWaPhone})`);
+    window.open(openWaForText(ownerNorm, capOwner), '_blank', 'noopener,noreferrer');
     setTimeout(() => {
-      window.open(openWaForText(staffNorm, caption), '_blank', 'noopener,noreferrer');
-    }, 450);
-    showToast(`PDF "${dl.fileName}" terunduh! Membuka WA Pemilik (${ownerWaPhone}) & Karyawan/Yang Kerja (${staffWaPhone}) — lampirkan file PDF di chat.`, 'success', 5500);
+      window.open(openWaForText(staffNorm, capStaff), '_blank', 'noopener,noreferrer');
+    }, 500);
+    showToast(`File PDF "${dl.fileName}" terunduh! WA Pemilik & Karyawan dibuka — lampirkan file PDF di masing-masing chat.`, 'success', 6000);
   } else if (ownerNorm) {
-    window.open(openWaForText(ownerNorm, caption), '_blank', 'noopener,noreferrer');
-    showToast(`PDF "${dl.fileName}" terunduh & WA Pemilik (${ownerWaPhone}) dibuka — lampirkan file PDF.`, 'info', 4500);
+    const capOwner = buildPdfWaCaption(dl.fileName, `Pemilik (${ownerWaPhone})`);
+    window.open(openWaForText(ownerNorm, capOwner), '_blank', 'noopener,noreferrer');
+    showToast(`File PDF "${dl.fileName}" terunduh & WA Pemilik (${ownerWaPhone}) dibuka — lampirkan file PDF.`, 'info', 5000);
   } else {
-    window.open(openWaForText(staffNorm, caption), '_blank', 'noopener,noreferrer');
-    showToast(`PDF "${dl.fileName}" terunduh & WA Karyawan/Yang Kerja (${staffWaPhone}) dibuka — lampirkan file PDF.`, 'info', 4500);
+    const capStaff = buildPdfWaCaption(dl.fileName, `Karyawan / Yang Kerja (${staffWaPhone})`);
+    window.open(openWaForText(staffNorm, capStaff), '_blank', 'noopener,noreferrer');
+    showToast(`File PDF "${dl.fileName}" terunduh & WA Karyawan/Yang Kerja (${staffWaPhone}) dibuka — lampirkan file PDF.`, 'info', 5000);
   }
 }
 
@@ -1484,7 +1498,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.6',
+    version: '0.5.7',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -1492,14 +1506,7 @@ async function exportData() {
     rates: await all('rates')
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `brilink-smart-agent-backup-${localToday()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, `brilink-smart-agent-backup-${localToday()}.json`);
   showToast('File backup JSON berhasil diunduh.', 'success');
 }
 
@@ -1523,14 +1530,7 @@ async function exportExcelCsv() {
   }
   const csvContent = '\uFEFF' + lines.join('\r\n');
   const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `brilink-transaksi-komisi-${localToday()}.csv`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  triggerBlobDownload(blob, `brilink-transaksi-komisi-${localToday()}.csv`);
   showToast('File rekap Excel (.CSV) berhasil diunduh.', 'success');
 }
 
@@ -1605,6 +1605,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#saveBtn')) { save(); return; }
   if (target.closest('#printBtn')) { triggerPrint('card'); return; }
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
+  if (target.closest('#reportPdfDownloadBtn')) { downloadReportPdfOnly(); return; }
   if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
   if (target.closest('#reportWaBothBtn')) { sendReportToBothWa(); return; }
   if (target.closest('#reportPdfWaBtn')) { sendReportPdfViaWa(); return; }
