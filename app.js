@@ -885,16 +885,176 @@ function buildReceiptWaText(ctx) {
   return lines.join('\n');
 }
 
-function sendReceiptViaWa() {
-  if (!lastReceiptContext) { showToast('Belum ada bukti transaksi yang dibuat.', 'warn'); return; }
-  const text = buildReceiptWaText(lastReceiptContext);
-  const encoded = encodeURIComponent(text);
-  const phoneWa = normalizeWaPhone(lastReceiptContext.phone);
-  const url = phoneWa ? `https://wa.me/${phoneWa}?text=${encoded}` : `https://api.whatsapp.com/send?text=${encoded}`;
-  if (!phoneWa) {
-    showToast('Nomor HP nasabah kosong — membuka WhatsApp agar Anda bisa memilih kontak tujuan.', 'info', 3800);
+function getReceiptFileName(ctx) {
+  const safeCust = String(ctx?.item?.customerName || 'nasabah')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '') || 'nasabah';
+  const dt = String(ctx?.item?.date || localToday()).replace(/[^0-9-]/g, '');
+  return `bukti-transaksi-${safeCust}-${dt}.pdf`;
+}
+
+function buildReceiptPdfBlob(ctx) {
+  const { item, storeName, agentName, agentNo, address, markResult } = ctx;
+  const det = formatTxDetail(item) || '-';
+  const amt = Number(item.amount) || 0;
+  const adm = Number(item.adminFee) || 0;
+  const com = Number(item.commission) || 0;
+  const totalBiaya = amt + adm + com;
+  const prog = markResult ? `${markResult.total}/${markResult.max}` : '-';
+
+  const pageW = 420.94; // A5 portrait for clean receipt layout
+  const pageH = 595.28;
+  const marginX = 28;
+  const contentW = pageW - marginX * 2;
+  let y = 556;
+  const ops = [];
+
+  const drawText = (text, x, yPos, { size = 9.5, bold = false, color = [0.09, 0.13, 0.2] } = {}) => {
+    const font = bold ? '/F2' : '/F1';
+    ops.push(`${color[0]} ${color[1]} ${color[2]} rg`);
+    ops.push(`BT ${font} ${size} Tf ${x.toFixed(2)} ${yPos.toFixed(2)} Td (${sanitizePdfText(text)}) Tj ET`);
+  };
+
+  const drawLine = (x1, y1, x2, y2, { width = 0.8, color = [0.15, 0.22, 0.32] } = {}) => {
+    ops.push(`${color[0]} ${color[1]} ${color[2]} RG ${width} w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+  };
+
+  const drawBox = (x, topBoxY, w, h, { fill = null, stroke = [0.2, 0.28, 0.38], lineWidth = 0.7 } = {}) => {
+    const botY = topBoxY - h;
+    if (fill) {
+      ops.push(`${fill[0]} ${fill[1]} ${fill[2]} rg`);
+      ops.push(`${x.toFixed(2)} ${botY.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+    }
+    if (stroke) {
+      ops.push(`${stroke[0]} ${stroke[1]} ${stroke[2]} RG ${lineWidth} w`);
+      ops.push(`${x.toFixed(2)} ${botY.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`);
+    }
+  };
+
+  const drawCellText = (linesArr, x, topBoxY, w, h, { size = 8.8, bold = false, align = 'left', padX = 7, color = [0.09, 0.13, 0.2] } = {}) => {
+    const lineH = size + 3;
+    const totalTextH = linesArr.length * lineH;
+    let startTextY = topBoxY - ((h - totalTextH) / 2) - size + 1.5;
+    for (const ln of linesArr) {
+      const tw = pdfTextWidth(ln, size, bold);
+      let tx = x + padX;
+      if (align === 'right') tx = Math.max(x + padX, x + w - padX - tw);
+      else if (align === 'center') tx = Math.max(x + padX, x + (w - tw) / 2);
+      drawText(ln, tx, startTextY, { size, bold, color });
+      startTextY -= lineH;
+    }
+  };
+
+  // Kop Surat Bukti Catatan Transaksi
+  drawText('BUKTI CATATAN TRANSAKSI', marginX, y, { size: 13, bold: true, color: [0.04, 0.36, 0.66] });
+  y -= 16;
+  drawText(storeName || 'NAMA TOKO', marginX, y, { size: 11, bold: true, color: [0.07, 0.1, 0.16] });
+  y -= 13;
+  drawText(`Agen: ${agentName || '-'}${agentNo ? ` (${agentNo})` : ''}`, marginX, y, { size: 9, bold: false, color: [0.22, 0.28, 0.36] });
+  y -= 12;
+  if (address) {
+    const addrLines = wrapPdfByWidth(`Alamat: ${address}`, contentW, 8.5, false);
+    for (const al of addrLines) {
+      drawText(al, marginX, y, { size: 8.5, bold: false, color: [0.28, 0.34, 0.42] });
+      y -= 11;
+    }
   }
-  window.open(url, '_blank', 'noopener,noreferrer');
+  drawText(`Tanggal: ${item.date || localToday()}`, marginX, y, { size: 8.8, bold: true, color: [0.15, 0.2, 0.28] });
+  y -= 6;
+  drawLine(marginX, y, marginX + contentW, y, { width: 1.6, color: [0.04, 0.36, 0.66] });
+  y -= 3;
+  drawLine(marginX, y, marginX + contentW, y, { width: 0.6, color: [0.04, 0.36, 0.66] });
+  y -= 14;
+
+  // Tabel Kotak Rincian Bukti
+  const labelW = 132;
+  const valW = contentW - labelW;
+  const rowsData = [
+    { label: 'Nasabah', val: item.customerName || '-', boldVal: true, fillVal: [1, 1, 1] },
+    { label: 'Jenis Transaksi', val: item.type || '-', boldVal: true, fillVal: [1, 1, 1] },
+    { label: 'Tujuan / Keterangan', val: det, boldVal: false, fillVal: [1, 1, 1] },
+    { label: 'Nominal', val: money(amt), boldVal: false, alignVal: 'right', fillVal: [1, 1, 1] },
+    { label: 'Biaya Admin', val: money(adm), boldVal: false, alignVal: 'right', fillVal: [1, 1, 1] },
+    { label: 'Komisi Agen', val: money(com), boldVal: false, alignVal: 'right', fillVal: [1, 1, 1] },
+    { label: 'Total Biaya', val: money(totalBiaya), boldVal: true, alignVal: 'right', fillVal: [0.91, 0.96, 1.0] },
+    { label: 'Progres Kartu', val: prog, boldVal: true, alignVal: 'right', fillVal: [1, 1, 1] }
+  ];
+
+  for (const r of rowsData) {
+    const vLines = wrapPdfByWidth(r.val, valW - 14, 9, r.boldVal);
+    const lLines = wrapPdfByWidth(r.label, labelW - 14, 8.8, true);
+    const rh = Math.max(22, Math.max(vLines.length, lLines.length) * 11.5 + 8);
+    drawBox(marginX, y, labelW, rh, { fill: [0.95, 0.97, 1.0], stroke: [0.2, 0.28, 0.38], lineWidth: 0.65 });
+    drawBox(marginX + labelW, y, valW, rh, { fill: r.fillVal, stroke: [0.2, 0.28, 0.38], lineWidth: 0.65 });
+    drawCellText(lLines, marginX, y, labelW, rh, { size: 8.8, bold: true, align: 'left', color: [0.18, 0.25, 0.34] });
+    drawCellText(vLines, marginX + labelW, y, valW, rh, { size: 9, bold: r.boldVal, align: r.alignVal || 'left', color: r.boldVal ? [0.04, 0.32, 0.6] : [0.09, 0.13, 0.2] });
+    y -= rh;
+  }
+
+  y -= 14;
+  drawText('Catatan transaksi agen (bukan struk resmi bank).', marginX, y, { size: 8, bold: false, color: [0.38, 0.44, 0.52] });
+
+  const streamData = ops.join('\n');
+  const byteLen = new TextEncoder().encode(streamData).length;
+  const objects = [
+    null,
+    '1 0 obj\n<< /Type /Catalog /Pages 2 0 R >>\nendobj\n',
+    '2 0 obj\n<< /Type /Pages /Kids [5 0 R] /Count 1 >>\nendobj\n',
+    '3 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n',
+    '4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica-Bold >>\nendobj\n',
+    `5 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${pageW.toFixed(2)} ${pageH.toFixed(2)}] /Resources << /Font << /F1 3 0 R /F2 4 0 R >> >> /Contents 6 0 R >>\nendobj\n`,
+    `6 0 obj\n<< /Length ${byteLen} >>\nstream\n${streamData}\nendstream\nendobj\n`
+  ];
+
+  let pdf = '%PDF-1.4\n';
+  const offsets = [0];
+  for (let objId = 1; objId <= 6; objId++) {
+    offsets[objId] = new TextEncoder().encode(pdf).length;
+    pdf += objects[objId];
+  }
+  const xrefPos = new TextEncoder().encode(pdf).length;
+  pdf += 'xref\n0 7\n';
+  pdf += '0000000000 65535 f \n';
+  for (let objId = 1; objId <= 6; objId++) {
+    pdf += String(offsets[objId]).padStart(10, '0') + ' 00000 n \n';
+  }
+  pdf += `trailer\n<< /Size 7 /Root 1 0 R >>\nstartxref\n${xrefPos}\n%%EOF\n`;
+
+  return new Blob([pdf], { type: 'application/pdf' });
+}
+
+async function sendReceiptViaWa() {
+  if (!lastReceiptContext) {
+    showToast('Belum ada bukti transaksi yang dibuat.', 'warn');
+    return;
+  }
+  const ctx = lastReceiptContext;
+  const blob = buildReceiptPdfBlob(ctx);
+  const fileName = getReceiptFileName(ctx);
+  triggerBlobDownload(blob, fileName);
+
+  const caption = [
+    `*BUKTI CATATAN TRANSAKSI (PDF)*`,
+    `Toko: *${ctx.storeName}*`,
+    `Nasabah: *${ctx.item.customerName || '-'}*`,
+    `Jenis: ${ctx.item.type}`,
+    `Total Biaya: *${money((Number(ctx.item.amount) || 0) + (Number(ctx.item.adminFee) || 0) + (Number(ctx.item.commission) || 0))}*`,
+    `File PDF: *${fileName}*`
+  ].join('\n');
+
+  const phoneWa = normalizeWaPhone(ctx.phone);
+  const status = await shareOrOpenPdfOnWa(phoneWa, fileName, blob, caption);
+  if (status === 'aborted') return;
+  if (status === 'shared_file') {
+    showToast(`File PDF "${fileName}" diunduh & dibagikan ke WhatsApp.`, 'success', 4500);
+    return;
+  }
+  if (!phoneWa) {
+    showToast(`File PDF "${fileName}" terunduh — pilih kontak nasabah di WhatsApp lalu lampirkan file PDF tersebut.`, 'info', 5500);
+  } else {
+    showToast(`File PDF "${fileName}" terunduh & WhatsApp nasabah (${ctx.phone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5500);
+  }
 }
 
 function buildReceiptHtml(item, card, markResult) {
@@ -1771,7 +1931,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.0',
+    version: '0.6.1',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
