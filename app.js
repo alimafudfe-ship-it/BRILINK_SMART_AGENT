@@ -1045,16 +1045,20 @@ function getReportBounds() {
 }
 
 function updateReportPrintHeader() {
-  const storeEl = $('storeName'), agentEl = $('agent'), agentNoEl = $('agentNo'), periodEl = $('reportPeriod'), rangeEl = $('reportRange');
+  const storeEl = $('storeName'), agentEl = $('agent'), agentNoEl = $('agentNo'), addrEl = $('address'), periodEl = $('reportPeriod'), rangeEl = $('reportRange');
   if (!$('reportPrintTitle')) return;
-  const storeName = (storeEl?.value || '').trim() || 'BRILink Smart Agent';
+  const storeName = (storeEl?.value || '').trim() || 'NAMA TOKO';
   const agentName = (agentEl?.value || '').trim() || '—';
   const agentNo = (agentNoEl?.value || '').trim();
+  const address = (addrEl?.value || '').trim();
   const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
   const rangeText = (rangeEl?.textContent || '').trim() || localToday();
-  $('reportPrintTitle').textContent = `Laporan Transaksi & Komisi — ${storeName}`;
-  $('reportPrintMeta').textContent = `Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''} · Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
+  $('reportPrintTitle').textContent = 'Laporan Transaksi & Komisi — BRILink Smart Agent';
+  if ($('reportPrintStore')) {
+    $('reportPrintStore').textContent = `${storeName} · Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`;
+  }
+  $('reportPrintMeta').textContent = `${address ? `Alamat: ${address} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
 }
 
 function applyCompactPrintClass() {
@@ -1198,32 +1202,48 @@ function sanitizePdfText(str) {
     .replace(/\)/g, '\\)');
 }
 
-function wrapPdfLine(text, maxChars = 90) {
+function pdfTextWidth(text, size = 9, bold = false) {
   const s = String(text ?? '');
-  if (!s) return [''];
-  const words = s.split(/\s+/);
+  const factor = bold ? 0.56 : 0.52;
+  return s.length * size * factor;
+}
+
+function wrapPdfByWidth(text, maxWidthPts, size = 8.5, bold = false) {
+  const raw = String(text ?? '').trim();
+  if (!raw) return [''];
+  const maxChars = Math.max(6, Math.floor(maxWidthPts / (size * (bold ? 0.56 : 0.52))));
+  const paragraphs = raw.split(/\r?\n/);
   const out = [];
-  let cur = '';
-  for (const w of words) {
-    if (!cur) {
-      cur = w.length > maxChars ? w.slice(0, maxChars) : w;
-    } else if ((cur + ' ' + w).length <= maxChars) {
-      cur += ' ' + w;
-    } else {
-      out.push(cur);
-      cur = w;
+  for (const para of paragraphs) {
+    const words = para.split(/\s+/).filter(Boolean);
+    if (!words.length) { out.push(''); continue; }
+    let cur = '';
+    for (const w of words) {
+      if (w.length > maxChars) {
+        if (cur) { out.push(cur); cur = ''; }
+        for (let i = 0; i < w.length; i += maxChars) {
+          out.push(w.slice(i, i + maxChars));
+        }
+      } else if (!cur) {
+        cur = w;
+      } else if ((cur.length + 1 + w.length) <= maxChars) {
+        cur += ' ' + w;
+      } else {
+        out.push(cur);
+        cur = w;
+      }
     }
+    if (cur) out.push(cur);
   }
-  if (cur) out.push(cur);
-  return out;
+  return out.length ? out : [''];
 }
 
 function buildReportPdfBlob(reportData) {
   const { period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details } = reportData;
-  const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+  const storeName = ($('storeName')?.value || '').trim() || 'NAMA TOKO';
   const agentName = ($('agent')?.value || '').trim() || '-';
-  const agentNo = ($('agentNo')?.value || '').trim();
-  const address = ($('address')?.value || '').trim();
+  const agentNo = ($('agentNo')?.value || '').trim() || '-';
+  const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
   const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan' };
   const periodLabel = periodMap[period] || 'Harian';
   const rangeLabel = period === 'daily'
@@ -1234,60 +1254,262 @@ function buildReportPdfBlob(reportData) {
         ? `Bulan ${anchor.slice(0, 7)}`
         : `Tahun ${anchor.slice(0, 4)}`;
 
-  const lines = [];
-  lines.push({ text: 'LAPORAN TRANSAKSI, ADMIN & KOMISI', bold: true, size: 14 });
-  lines.push({ text: `${storeName} - Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`, bold: true, size: 10 });
-  if (address) lines.push({ text: `Alamat: ${address}`, bold: false, size: 9 });
-  lines.push({ text: `Periode: ${periodLabel} (${rangeLabel}) | Dicetak: ${new Date().toLocaleString('id-ID')}`, bold: false, size: 9 });
-  lines.push({ text: `Pemilik WA: ${ownerWaPhone || '-'} | Karyawan/Yang Kerja WA: ${staffWaPhone || '-'}`, bold: false, size: 9 });
-  lines.push({ text: '--------------------------------------------------------------------------------', bold: false, size: 9 });
-  lines.push({ text: `Jumlah Transaksi: ${rows.length} | Total Nominal: ${money(volume)}`, bold: true, size: 10 });
-  lines.push({ text: `Total Biaya Admin: ${money(totalAdm)} | Total Komisi Agen: ${money(totalCom)}`, bold: true, size: 10 });
-  lines.push({ text: ' ', bold: false, size: 9 });
+  const pageW = 595.28;
+  const pageH = 841.89;
+  const marginL = 34;
+  const marginR = 34;
+  const contentW = pageW - marginL - marginR; // 527.28
+  const topY = 804;
+  const bottomY = 42;
 
-  lines.push({ text: 'RINGKASAN PER JENIS TRANSAKSI', bold: true, size: 10 });
+  const pages = [];
+  let ops = [];
+  let y = topY;
+
+  const startPage = () => {
+    ops = [];
+    y = topY;
+  };
+  const flushPage = () => {
+    if (ops.length) pages.push(ops.join('\n'));
+  };
+  const ensureSpace = (neededH) => {
+    if (y - neededH < bottomY) {
+      flushPage();
+      startPage();
+      return true;
+    }
+    return false;
+  };
+
+  const drawText = (text, x, yPos, { size = 9, bold = false, color = [0.09, 0.13, 0.2] } = {}) => {
+    const font = bold ? '/F2' : '/F1';
+    ops.push(`${color[0]} ${color[1]} ${color[2]} rg`);
+    ops.push(`BT ${font} ${size} Tf ${x.toFixed(2)} ${yPos.toFixed(2)} Td (${sanitizePdfText(text)}) Tj ET`);
+  };
+
+  const drawLine = (x1, y1, x2, y2, { width = 0.7, color = [0.1, 0.15, 0.25] } = {}) => {
+    ops.push(`${color[0]} ${color[1]} ${color[2]} RG ${width} w ${x1.toFixed(2)} ${y1.toFixed(2)} m ${x2.toFixed(2)} ${y2.toFixed(2)} l S`);
+  };
+
+  const drawBox = (x, topBoxY, w, h, { fill = null, stroke = [0.25, 0.32, 0.42], lineWidth = 0.65 } = {}) => {
+    const botY = topBoxY - h;
+    if (fill) {
+      ops.push(`${fill[0]} ${fill[1]} ${fill[2]} rg`);
+      ops.push(`${x.toFixed(2)} ${botY.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re f`);
+    }
+    if (stroke) {
+      ops.push(`${stroke[0]} ${stroke[1]} ${stroke[2]} RG ${lineWidth} w`);
+      ops.push(`${x.toFixed(2)} ${botY.toFixed(2)} ${w.toFixed(2)} ${h.toFixed(2)} re S`);
+    }
+  };
+
+  const drawCellText = (linesArr, x, topBoxY, w, h, { size = 8, bold = false, align = 'left', padX = 5, color = [0.09, 0.13, 0.2] } = {}) => {
+    const lineH = size + 2.6;
+    const totalTextH = linesArr.length * lineH;
+    let startTextY = topBoxY - ((h - totalTextH) / 2) - size + 1.5;
+    for (const ln of linesArr) {
+      const tw = pdfTextWidth(ln, size, bold);
+      let tx = x + padX;
+      if (align === 'right') tx = Math.max(x + padX, x + w - padX - tw);
+      else if (align === 'center') tx = Math.max(x + padX, x + (w - tw) / 2);
+      drawText(ln, tx, startTextY, { size, bold, color });
+      startTextY -= lineH;
+    }
+  };
+
+  startPage();
+
+  // ===== KOP SURAT =====
+  drawText('Laporan Transaksi & Komisi — BRILink Smart Agent', marginL, y, { size: 12.5, bold: true, color: [0.04, 0.36, 0.66] });
+  y -= 15;
+  drawText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, marginL, y, { size: 10.5, bold: true, color: [0.07, 0.1, 0.16] });
+  y -= 13;
+  const addrLines = wrapPdfByWidth(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 8.8, false);
+  for (const al of addrLines) {
+    drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
+    y -= 11.5;
+  }
+  y -= 2;
+  drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
+  y -= 3;
+  drawLine(marginL, y, marginL + contentW, y, { width: 0.6, color: [0.04, 0.36, 0.66] });
+  y -= 15;
+
+  // ===== JUDUL SECTION & 4 KOTAK RINGKASAN (2x2) =====
+  drawText('Laporan transaksi, admin & komisi', marginL, y, { size: 10.5, bold: true, color: [0.04, 0.36, 0.66] });
+  y -= 9;
+
+  const gapX = 10;
+  const gapY = 8;
+  const cardW = (contentW - gapX) / 2;
+  const cardH = 38;
+  const metrics = [
+    { label: 'Jumlah transaksi', val: rows.length.toLocaleString('id-ID') },
+    { label: 'Total nominal', val: money(volume) },
+    { label: 'Total biaya admin', val: money(totalAdm) },
+    { label: 'Total komisi agen', val: money(totalCom) }
+  ];
+  for (let i = 0; i < metrics.length; i++) {
+    const col = i % 2;
+    const row = Math.floor(i / 2);
+    const bx = marginL + col * (cardW + gapX);
+    const by = y - row * (cardH + gapY);
+    drawBox(bx, by, cardW, cardH, { fill: [0.96, 0.98, 1.0], stroke: [0.76, 0.83, 0.91], lineWidth: 0.7 });
+    drawText(metrics[i].label, bx + 10, by - 13, { size: 8, bold: false, color: [0.33, 0.4, 0.48] });
+    drawText(metrics[i].val, bx + 10, by - 28, { size: 11.5, bold: true, color: [0.04, 0.36, 0.66] });
+  }
+  y -= (cardH * 2 + gapY + 16);
+
+  // ===== TABEL 1: RINCIAN BERDASARKAN JENIS TRANSAKSI (DENGAN KOLOM NO) =====
+  drawText('Rincian berdasarkan jenis transaksi', marginL, y, { size: 10, bold: true, color: [0.09, 0.13, 0.2] });
+  y -= 8;
+
+  const t1Cols = [
+    { label: 'No', w: 28, align: 'center' },
+    { label: 'Jenis transaksi', w: 189.28, align: 'left' },
+    { label: 'Jumlah', w: 54, align: 'right' },
+    { label: 'Nominal', w: 92, align: 'right' },
+    { label: 'Biaya admin', w: 82, align: 'right' },
+    { label: 'Komisi agen', w: 82, align: 'right' }
+  ];
+
+  const drawT1Header = () => {
+    const hh = 21;
+    let cx = marginL;
+    for (const c of t1Cols) {
+      drawBox(cx, y, c.w, hh, { fill: [0.88, 0.93, 0.99], stroke: [0.15, 0.2, 0.28], lineWidth: 0.65 });
+      drawCellText([c.label], cx, y, c.w, hh, { size: 8, bold: true, align: c.align, color: [0.04, 0.32, 0.6] });
+      cx += c.w;
+    }
+    y -= hh;
+  };
+
+  ensureSpace(44);
+  drawT1Header();
+
   const typeEntries = Object.entries(groups || {});
   if (typeEntries.length) {
-    for (const [k, v] of typeEntries) {
-      wrapPdfLine(`* ${k}: ${v.count}x | Nom: ${money(v.amount)} | Adm: ${money(v.adminFee)} | Kom: ${money(v.commission)}`, 90)
-        .forEach(wl => lines.push({ text: wl, bold: false, size: 9 }));
-    }
+    typeEntries.forEach(([k, v], idx) => {
+      const cellLines = [
+        [String(idx + 1)],
+        wrapPdfByWidth(k, t1Cols[1].w - 10, 8, false),
+        [String(v.count)],
+        [money(v.amount)],
+        [money(v.adminFee)],
+        [money(v.commission)]
+      ];
+      const maxLn = Math.max(...cellLines.map(a => a.length));
+      const rh = Math.max(20, maxLn * 10.5 + 8);
+      if (ensureSpace(rh)) drawT1Header();
+      let cx = marginL;
+      for (let ci = 0; ci < t1Cols.length; ci++) {
+        const c = t1Cols[ci];
+        drawBox(cx, y, c.w, rh, { fill: [1, 1, 1], stroke: [0.15, 0.2, 0.28], lineWidth: 0.6 });
+        drawCellText(cellLines[ci], cx, y, c.w, rh, { size: 8, bold: ci === 5, align: c.align });
+        cx += c.w;
+      }
+      y -= rh;
+    });
   } else {
-    lines.push({ text: 'Belum ada transaksi pada periode ini.', bold: false, size: 9 });
+    const rh = 20;
+    drawBox(marginL, y, contentW, rh, { fill: [1, 1, 1], stroke: [0.15, 0.2, 0.28], lineWidth: 0.6 });
+    drawCellText(['Belum ada transaksi pada periode ini.'], marginL, y, contentW, rh, { size: 8, align: 'center', color: [0.35, 0.42, 0.5] });
+    y -= rh;
   }
-  lines.push({ text: ' ', bold: false, size: 9 });
 
-  lines.push({ text: 'RINCIAN TRANSAKSI', bold: true, size: 10 });
+  y -= 16;
+
+  // ===== TABEL 2: RINCIAN TRANSAKSI PADA PERIODE (DENGAN KOLOM NO) =====
+  ensureSpace(46);
+  drawText('Rincian transaksi pada periode', marginL, y, { size: 10, bold: true, color: [0.09, 0.13, 0.2] });
+  y -= 8;
+
+  const t2Cols = [
+    { label: 'No', w: 24, align: 'center' },
+    { label: 'Tanggal', w: 58, align: 'left' },
+    { label: 'Nasabah', w: 72, align: 'left' },
+    { label: 'Jenis & Tujuan / Keterangan', w: 141.28, align: 'left' },
+    { label: 'Nominal', w: 60, align: 'right' },
+    { label: 'Biaya admin', w: 56, align: 'right' },
+    { label: 'Komisi agen', w: 54, align: 'right' },
+    { label: 'Total Biaya', w: 62, align: 'right' }
+  ];
+
+  const drawT2Header = () => {
+    const hh = 22;
+    let cx = marginL;
+    for (const c of t2Cols) {
+      drawBox(cx, y, c.w, hh, { fill: [0.88, 0.93, 0.99], stroke: [0.15, 0.2, 0.28], lineWidth: 0.65 });
+      drawCellText([c.label], cx, y, c.w, hh, { size: 7.5, bold: true, align: c.align, padX: 3.5, color: [0.04, 0.32, 0.6] });
+      cx += c.w;
+    }
+    y -= hh;
+  };
+
+  drawT2Header();
+
   if (details && details.length) {
     details.forEach((t, idx) => {
       const det = formatTxDetail(t);
       const tot = calcCustomerTotalCost(t);
-      const rowText = `${idx + 1}. ${t.date} | ${t.customerName || '-'} | ${t.type}${det ? ` (${det})` : ''} | Nom ${money(t.amount)} + Adm ${money(t.adminFee || 0)} + Kom ${money(t.commission || 0)} = Total ${money(tot)}`;
-      wrapPdfLine(rowText, 92).forEach(wl => lines.push({ text: wl, bold: false, size: 8.5 }));
+      const typeLines = wrapPdfByWidth(t.type || '-', t2Cols[3].w - 8, 7.6, true);
+      const detLines = det ? wrapPdfByWidth(det, t2Cols[3].w - 8, 7.2, false) : [];
+      const col3Lines = [...typeLines, ...detLines];
+
+      const cellLines = [
+        [String(idx + 1)],
+        [String(t.date || '-')],
+        wrapPdfByWidth(t.customerName || '-', t2Cols[2].w - 8, 7.6, false),
+        col3Lines,
+        [money(t.amount)],
+        [money(t.adminFee || 0)],
+        [money(t.commission || 0)],
+        [money(tot)]
+      ];
+
+      const maxLn = Math.max(...cellLines.map(a => a.length));
+      const rh = Math.max(22, maxLn * 10 + 7);
+      if (ensureSpace(rh)) drawT2Header();
+
+      let cx = marginL;
+      for (let ci = 0; ci < t2Cols.length; ci++) {
+        const c = t2Cols[ci];
+        drawBox(cx, y, c.w, rh, { fill: [1, 1, 1], stroke: [0.15, 0.2, 0.28], lineWidth: 0.6 });
+        if (ci === 3) {
+          const lineH = 9.8;
+          const totalTextH = (typeLines.length + detLines.length) * lineH;
+          let ty = y - ((rh - totalTextH) / 2) - 7.5 + 1.5;
+          for (const tl of typeLines) {
+            drawText(tl, cx + 4, ty, { size: 7.6, bold: true, color: [0.08, 0.12, 0.18] });
+            ty -= lineH;
+          }
+          for (const dl of detLines) {
+            drawText(dl, cx + 4, ty, { size: 7.1, bold: false, color: [0.3, 0.37, 0.45] });
+            ty -= lineH;
+          }
+        } else {
+          drawCellText(cellLines[ci], cx, y, c.w, rh, { size: 7.5, bold: ci === 7, align: c.align, padX: 3.5 });
+        }
+        cx += c.w;
+      }
+      y -= rh;
     });
   } else {
-    lines.push({ text: 'Belum ada transaksi pada periode ini.', bold: false, size: 9 });
+    const rh = 20;
+    drawBox(marginL, y, contentW, rh, { fill: [1, 1, 1], stroke: [0.15, 0.2, 0.28], lineWidth: 0.6 });
+    drawCellText(['Belum ada transaksi pada periode ini.'], marginL, y, contentW, rh, { size: 8, align: 'center', color: [0.35, 0.42, 0.5] });
+    y -= rh;
   }
 
-  const pageW = 595, pageH = 842, marginX = 36, topY = 800, bottomY = 42;
-  const pages = [];
-  let curOps = [];
-  let y = topY;
-
-  const startPage = () => { curOps = []; y = topY; };
-  const flushPage = () => { if (curOps.length) pages.push(curOps.join('\n')); };
-
-  startPage();
-  for (const item of lines) {
-    const sz = item.size || 9;
-    const step = Math.max(12, Math.round(sz * 1.45));
-    if (y - step < bottomY) { flushPage(); startPage(); }
-    const fontKey = item.bold ? '/F2' : '/F1';
-    curOps.push(`BT ${fontKey} ${sz} Tf ${marginX} ${y.toFixed(1)} Td (${sanitizePdfText(item.text)}) Tj ET`);
-    y -= step;
+  // Footer kecil
+  if (y - 20 >= bottomY) {
+    y -= 12;
+    drawText(`Dicetak melalui BRILink Smart Agent · ${new Date().toLocaleString('id-ID')}`, marginL, y, { size: 7.5, bold: false, color: [0.42, 0.48, 0.56] });
   }
+
   flushPage();
-  if (!pages.length) pages.push(`BT /F1 10 Tf ${marginX} ${topY} Td (Laporan kosong) Tj ET`);
+  if (!pages.length) pages.push(`BT /F1 10 Tf ${marginL} ${topY} Td (Laporan kosong) Tj ET`);
 
   const objects = [];
   const totalPages = pages.length;
@@ -1476,18 +1698,18 @@ async function renderReport() {
   }
   if ($('reportByType')) {
     $('reportByType').innerHTML = Object.keys(groups).length
-      ? Object.entries(groups).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="num">${v.count}</td><td class="num">${money(v.amount)}</td><td class="num">${money(v.adminFee)}</td><td class="num"><b>${money(v.commission)}</b></td></tr>`).join('')
-      : '<tr><td colspan="5" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
+      ? Object.entries(groups).map(([k, v], idx) => `<tr><td class="col-no">${idx + 1}</td><td>${esc(k)}</td><td class="num">${v.count}</td><td class="num">${money(v.amount)}</td><td class="num">${money(v.adminFee)}</td><td class="num"><b>${money(v.commission)}</b></td></tr>`).join('')
+      : '<tr><td colspan="6" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
   }
   const details = rows.slice().sort((a, b) => (a.date || '').localeCompare(b.date || '') || (a.createdAt || 0) - (b.createdAt || 0));
   if ($('reportDetails')) {
     $('reportDetails').innerHTML = details.length
-      ? details.map(t => {
+      ? details.map((t, idx) => {
           const det = formatTxDetail(t);
           const tot = calcCustomerTotalCost(t);
-          return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det ? `<small class="tx-sub">${esc(det)}</small>` : ''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(t.adminFee || 0)}</td><td class="num">${money(t.commission || 0)}</td><td class="num"><b>${money(tot)}</b></td></tr>`;
+          return `<tr><td class="col-no">${idx + 1}</td><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det ? `<small class="tx-sub">${esc(det)}</small>` : ''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(t.adminFee || 0)}</td><td class="num">${money(t.commission || 0)}</td><td class="num"><b>${money(tot)}</b></td></tr>`;
         }).join('')
-      : '<tr><td colspan="7" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
+      : '<tr><td colspan="8" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
   }
   lastReportData = { period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details };
   lastReportWaText = buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details });
@@ -1498,7 +1720,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.7',
+    version: '0.5.8',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
