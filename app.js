@@ -184,6 +184,18 @@ async function hashSecret(plain, salt = 'brilink-v044') {
 
 function loadTrialLockState() {
   try {
+    if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
+      trialLimitLocked = false;
+      trialLockReason = '';
+      isAppUnlocked = true;
+      return;
+    }
+    if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
+      trialLimitLocked = false;
+      trialLockReason = '';
+      try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
+      return;
+    }
     const bound = getValidBoundLicense();
     if (bound && !bound.expired) {
       trialLimitLocked = false;
@@ -197,6 +209,45 @@ function loadTrialLockState() {
     trialLimitLocked = Boolean(st.locked);
     trialLockReason = String(st.reason || '');
   } catch (e) { trialLimitLocked = false; trialLockReason = ''; }
+}
+
+const ADMIN_MASTER_KEY = 'ADMIN-ALIMAFUD-2026';
+const ADMIN_SESSION_STORAGE_KEY = 'brilink-admin-unlocked-v1';
+
+function isAdminUnlockedSession() {
+  try {
+    return localStorage.getItem(ADMIN_SESSION_STORAGE_KEY) === '1';
+  } catch (e) {
+    return false;
+  }
+}
+
+function setAdminUnlockedSession(active = true) {
+  try {
+    if (active) localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
+    else localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+  } catch (e) {}
+  if (active) {
+    isAppUnlocked = true;
+    persistTrialLock(false, '');
+    updateLockUi();
+    resetIdleTimer();
+  }
+}
+
+function isDesktopAdminDevice() {
+  try {
+    const ua = navigator.userAgent || '';
+    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || (window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
+    return !isMobile;
+  } catch (e) {
+    return false;
+  }
+}
+
+function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.') {
+  setAdminUnlockedSession(true);
+  showToast(labelMsg, 'success', 4200);
 }
 
 const LICENSE_PLANS = {
@@ -323,6 +374,26 @@ function sendPaymentProofToAdminWa() {
   showToast(`Membuka WhatsApp 085697834766 dengan ID HP ${devId} — lampirkan bukti transfer Anda.`, 'info', 5000);
 }
 
+function copyBuyerActivationReply() {
+  const el = $('generatedCodeText');
+  const code = (el?.textContent || '').trim();
+  if (!code || code === '—') {
+    showToast('Buat kode aktivasi terlebih dahulu.', 'warn');
+    return;
+  }
+  const devId = el?.dataset?.devId || '-';
+  const planLbl = el?.dataset?.planLabel || 'Paket Aktif';
+  const msg = [
+    '*KODE AKTIVASI 1 HP — BRILINK SMART AGENT*',
+    `ID HP Pembeli: *${devId}*`,
+    `Paket: *${planLbl}*`,
+    `Kode Aktivasi: *${code}*`,
+    '',
+    'Masukkan kode di atas pada kolom Kode Aktivasi di HP tersebut (kode hanya berlaku untuk ID HP di atas).'
+  ].join('\n');
+  copyTextWithToast(msg, 'Pesan Kode Aktivasi Pembeli');
+}
+
 async function handleGenerateBuyerCode() {
   const rawDev = ($('sellerBuyerDeviceInput')?.value || '').trim().toUpperCase();
   const planKey = ($('sellerPlanSelect')?.value || 'monthly') === 'yearly' ? 'yearly' : 'monthly';
@@ -331,7 +402,11 @@ async function handleGenerateBuyerCode() {
     return;
   }
   const code = await computeDeviceActivationCode(rawDev, planKey);
-  if ($('generatedCodeText')) $('generatedCodeText').textContent = code;
+  if ($('generatedCodeText')) {
+    $('generatedCodeText').textContent = code;
+    $('generatedCodeText').dataset.devId = rawDev;
+    $('generatedCodeText').dataset.planLabel = `${LICENSE_PLANS[planKey].label} (${LICENSE_PLANS[planKey].priceText})`;
+  }
   if ($('generatedCodeBox')) $('generatedCodeBox').classList.remove('hidden');
   showToast(`Kode aktivasi 1 HP untuk ${rawDev} (${LICENSE_PLANS[planKey].label}): ${code}`, 'success', 5000);
 }
@@ -406,7 +481,7 @@ function updateLockUi() {
   if (btnLockNow) btnLockNow.classList.toggle('hidden', !appPassEnabled);
 
   const boundLic = getValidBoundLicense();
-  if (boundLic && !boundLic.expired) {
+  if (isAdminUnlockedSession() || isDesktopAdminDevice() || (boundLic && !boundLic.expired)) {
     trialLimitLocked = false;
     isAppUnlocked = true;
   }
@@ -496,6 +571,15 @@ async function handleUnlockSubmit(e) {
   }
   const upperEntered = entered.toUpperCase();
   const curDev = getOrCreateDeviceId();
+  if (upperEntered === ADMIN_MASTER_KEY) {
+    activateAdminMode('Akses Admin dibuka! Anda dapat membuat kode aktivasi 1 HP untuk pembeli.');
+    return;
+  }
+  if (/^BRK-[A-Z0-9]{6,10}$/.test(upperEntered)) {
+    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `"${upperEntered}" adalah ID Perangkat, bukan Kode Aktivasi. Kirim ID Perangkat ke WA ${ACTIVATION_WA}, lalu masukkan Kode Aktivasi (format BRK30-XXXX-XXXX atau BRK365-XXXX-XXXX) yang diberikan admin.`;
+    if ($('unlockPassInput')) $('unlockPassInput').select();
+    return;
+  }
   if (/^BRK(30|365)-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(upperEntered)) {
     const planKey = upperEntered.startsWith('BRK365-') ? 'yearly' : 'monthly';
     const expectedCode = await computeDeviceActivationCode(curDev, planKey);
@@ -914,7 +998,7 @@ async function refresh() {
   try {
     const cardsNow = await all('cards');
     const bound = getValidBoundLicense();
-    if (bound && !bound.expired) {
+    if (isAdminUnlockedSession() || isDesktopAdminDevice() || (bound && !bound.expired)) {
       if (trialLimitLocked) persistTrialLock(false, '');
     } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
       if (!trialLimitLocked) {
@@ -2393,7 +2477,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.8',
+    version: '0.6.9',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -2509,7 +2593,8 @@ function handleDelegatedClick(e) {
   if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return; }
   if (target.closest('#copyDeviceIdBtn')) { copyBuyerDeviceId(); return; }
   if (target.closest('#generateBuyerCodeBtn')) { handleGenerateBuyerCode(); return; }
-  if (target.closest('#copyGeneratedCodeBtn')) { copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return; }
+  if (target.closest('#copyGeneratedCodeBtn')) { copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return;
+  if (target.closest('#copyBuyerMsgBtn')) { copyBuyerActivationReply(); return; }
   if (target.closest('#sendPaymentProofWaBtn')) { sendPaymentProofToAdminWa(); return; }
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
   if (target.closest('#recoveryResetBtn')) { handleRecoveryResetPass(); return; }
