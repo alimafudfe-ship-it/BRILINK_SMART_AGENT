@@ -2779,3 +2779,4 @@ if (document.readyState === 'loading') {
 } else {
   bootApp();
 }
+}
