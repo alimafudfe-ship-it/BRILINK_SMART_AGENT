@@ -21,6 +21,7 @@ let checklistExpanded = false;
 let cardFormExpanded = true;
 let lastReceiptHtml = '';
 let lastReceiptContext = null;
+let lastReportWaText = '';
 let appPassHash = '';
 let appRecoveryHash = '';
 let appPassEnabled = false;
@@ -1000,6 +1001,68 @@ function triggerPrint(mode) {
   setTimeout(cleanup, 1000);
 }
 
+function buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details }) {
+  const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+  const agentName = ($('agent')?.value || '').trim() || '—';
+  const agentNo = ($('agentNo')?.value || '').trim();
+  const address = ($('address')?.value || '').trim();
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan' };
+  const periodLabel = periodMap[period] || 'Harian';
+  const rangeLabel = period === 'daily' ? `Tanggal ${start}` : period === 'weekly' ? `${start} s.d. ${end}` : `Bulan ${anchor.slice(0, 7)}`;
+
+  const lines = [
+    `*LAPORAN TRANSAKSI, ADMIN & KOMISI*`,
+    `*${storeName}*`,
+    `Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`,
+    ...(address ? [address] : []),
+    `Periode: ${periodLabel} (${rangeLabel})`,
+    `--------------------------------`,
+    `Jumlah Transaksi: *${rows.length}*`,
+    `Total Nominal: *${money(volume)}*`,
+    `Total Biaya Admin: *${money(totalAdm)}*`,
+    `Total Komisi Agen: *${money(totalCom)}*`
+  ];
+
+  const typeEntries = Object.entries(groups || {});
+  if (typeEntries.length) {
+    lines.push(`--------------------------------`);
+    lines.push(`*Rincian per Jenis Transaksi:*`);
+    for (const [k, v] of typeEntries) {
+      lines.push(`• ${k}: ${v.count}x | Nom: ${money(v.amount)} | Adm: ${money(v.adminFee)} | Kom: *${money(v.commission)}*`);
+    }
+  }
+
+  if (details && details.length) {
+    lines.push(`--------------------------------`);
+    lines.push(`*Daftar Transaksi (${Math.min(details.length, 25)} dari ${details.length}):*`);
+    for (const t of details.slice(0, 25)) {
+      const det = formatTxDetail(t);
+      const tot = calcCustomerTotalCost(t);
+      lines.push(`- ${t.date} | ${t.customerName || '—'} | ${t.type}${det ? ` (${det})` : ''} | Nom ${money(t.amount)} + Adm ${money(t.adminFee || 0)} + Kom ${money(t.commission || 0)} = *${money(tot)}*`);
+    }
+    if (details.length > 25) {
+      lines.push(`_(+${details.length - 25} transaksi lainnya — lihat detail lengkap di aplikasi/PDF)_`);
+    }
+  }
+
+  lines.push(`--------------------------------`);
+  lines.push(`_Ringkasan laporan dari BRILink Smart Agent._`);
+  return lines.join('\n');
+}
+
+function sendReportViaWa() {
+  if (!lastReportWaText) {
+    renderReport().then(() => {
+      if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
+      const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(lastReportWaText)}`;
+      window.open(url, '_blank', 'noopener,noreferrer');
+    });
+    return;
+  }
+  const url = `https://api.whatsapp.com/send?text=${encodeURIComponent(lastReportWaText)}`;
+  window.open(url, '_blank', 'noopener,noreferrer');
+}
+
 async function renderReport() {
   const { period, anchor, start, end } = getReportBounds();
   const rows = (await all('transactions')).filter(t => t.date >= start && t.date <= end);
@@ -1035,13 +1098,14 @@ async function renderReport() {
         }).join('')
       : '<tr><td colspan="7" class="empty">Belum ada transaksi pada periode ini.</td></tr>';
   }
+  lastReportWaText = buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details });
   updateReportPrintHeader();
 }
 
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.3',
+    version: '0.5.4',
     exportedAt: new Date().toISOString(),
     cards: await all('cards'),
     transactions: await all('transactions'),
@@ -1153,6 +1217,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#saveBtn')) { save(); return; }
   if (target.closest('#printBtn')) { triggerPrint('card'); return; }
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
+  if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
     $('customer')?.focus();
