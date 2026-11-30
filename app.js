@@ -203,6 +203,12 @@ function loadTrialLockState() {
       try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
       return;
     }
+    if (bound && bound.expired) {
+      trialLimitLocked = true;
+      trialLockReason = getLicenseExpiryMessage();
+      try { localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify({ locked: true, reason: trialLockReason })); } catch (e) {}
+      return;
+    }
     const raw = localStorage.getItem(LOCK_STORAGE_KEY);
     if (!raw) { trialLimitLocked = false; trialLockReason = ''; return; }
     const st = JSON.parse(raw);
@@ -333,6 +339,35 @@ function getValidBoundLicense() {
   } catch (e) {
     return null;
   }
+}
+
+function getLicenseTimeState() {
+  const lic = getValidBoundLicense();
+  if (!lic) return { license: null, expired: false, remainingMs: null };
+  const expiresAt = Number(lic.expiresAt) || 0;
+  if (!expiresAt) return { license: lic, expired: false, remainingMs: null };
+  const remainingMs = expiresAt - Date.now();
+  return { license: lic, expired: remainingMs <= 0, remainingMs };
+}
+
+function getLicenseExpiryMessage() {
+  const state = getLicenseTimeState();
+  if (!state.license || !state.expired) return '';
+  return 'Masa langganan BRILink Smart Agent telah habis. Silakan perpanjang paket dan hubungi admin melalui WhatsApp 085697834766 untuk aktivasi kembali.';
+}
+
+function updateSubscriptionNotice() {
+  const notice = $('subscriptionExpiryNotice');
+  if (!notice) return;
+  const state = getLicenseTimeState();
+  const isAdmin = isAdminUnlockedSession() || isDesktopAdminDevice();
+  if (isAdmin || !state.license || state.expired || state.remainingMs > 24 * 60 * 60 * 1000) {
+    notice.classList.add('hidden');
+    return;
+  }
+  const hours = Math.max(1, Math.ceil(state.remainingMs / (60 * 60 * 1000)));
+  notice.textContent = `Paket Anda akan habis dalam ${hours} jam. Silakan perpanjang dan hubungi admin WhatsApp 085697834766.`;
+  notice.classList.remove('hidden');
 }
 
 async function copyTextWithToast(val, label) {
@@ -481,12 +516,20 @@ function updateLockUi() {
   if (btnLockNow) btnLockNow.classList.toggle('hidden', !appPassEnabled);
 
   const boundLic = getValidBoundLicense();
-  if (isAdminUnlockedSession() || isDesktopAdminDevice() || (boundLic && !boundLic.expired)) {
+  const licenseExpired = Boolean(boundLic && boundLic.expired);
+  const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
+  const keygen = document.querySelector('.seller-keygen-box');
+  if (keygen) keygen.classList.toggle('hidden', !adminAccess);
+  if (adminAccess || (boundLic && !licenseExpired)) {
     trialLimitLocked = false;
     isAppUnlocked = true;
+  } else if (licenseExpired) {
+    trialLimitLocked = true;
+    trialLockReason = getLicenseExpiryMessage();
   }
-  const shouldLock = trialLimitLocked || (appPassEnabled && !isAppUnlocked);
+  const shouldLock = licenseExpired || trialLimitLocked || (appPassEnabled && !isAppUnlocked);
   syncPlanCardHighlight();
+  updateSubscriptionNotice();
   const ov = $('lockOverlay');
   if (!ov) return;
   ov.classList.toggle('hidden', !shouldLock);
@@ -497,16 +540,20 @@ function updateLockUi() {
   const passDesc = $('lockPassDesc');
 
   if (shouldLock) {
-    if (trialLimitLocked) {
+    if (trialLimitLocked || licenseExpired) {
       if (subBox) subBox.classList.remove('hidden');
       if (trialBanner) {
         trialBanner.classList.remove('hidden');
         if ($('trialLimitMsg')) {
-          $('trialLimitMsg').textContent = trialLockReason || `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`;
+          $('trialLimitMsg').textContent = licenseExpired
+            ? getLicenseExpiryMessage()
+            : (trialLockReason || `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`);
         }
       }
-      if (passTitle) passTitle.textContent = 'Aplikasi Terkunci — Aktivasi Lisensi';
-      if (passDesc) passDesc.innerHTML = `Anda telah memasukkan <strong>${TRIAL_MAX_CUSTOMERS} nama nasabah</strong>. Setelah transfer & menerima kode aktivasi dari admin (<strong>${ACTIVATION_WA}</strong>), masukkan kode aktivasi 1 HP di bawah ini:`;
+      if (passTitle) passTitle.textContent = licenseExpired ? 'Masa Langganan Habis — Perpanjang Aktivasi' : 'Aplikasi Terkunci — Aktivasi Lisensi';
+      if (passDesc) passDesc.innerHTML = licenseExpired
+        ? `Paket Anda telah berakhir. Pilih paket perpanjangan, kirim bukti transfer dan ID HP ke admin WhatsApp <strong>${ACTIVATION_WA}</strong>, lalu masukkan kode aktivasi baru.`
+        : `Anda telah memasukkan <strong>${TRIAL_MAX_CUSTOMERS} nama nasabah</strong>. Setelah transfer & menerima kode aktivasi dari admin (<strong>${ACTIVATION_WA}</strong>), masukkan kode aktivasi 1 HP di bawah ini:`;
     } else {
       if (trialBanner) trialBanner.classList.add('hidden');
       if (passTitle) passTitle.textContent = 'Kunci Aplikasi';
@@ -998,7 +1045,9 @@ async function refresh() {
   try {
     const cardsNow = await all('cards');
     const bound = getValidBoundLicense();
-    if (isAdminUnlockedSession() || isDesktopAdminDevice() || (bound && !bound.expired)) {
+    if (bound && bound.expired && !isAdminUnlockedSession() && !isDesktopAdminDevice()) {
+      persistTrialLock(true, getLicenseExpiryMessage());
+    } else if (isAdminUnlockedSession() || isDesktopAdminDevice() || (bound && !bound.expired)) {
       if (trialLimitLocked) persistTrialLock(false, '');
     } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
       if (!trialLimitLocked) {
@@ -1104,7 +1153,9 @@ async function fillCustomerOptions(preferredId) {
   try {
     const cardsNow = await all('cards');
     const bound = getValidBoundLicense();
-    if (bound && !bound.expired) {
+    if (bound && bound.expired && !isAdminUnlockedSession() && !isDesktopAdminDevice()) {
+      persistTrialLock(true, getLicenseExpiryMessage());
+    } else if (bound && !bound.expired) {
       if (trialLimitLocked) persistTrialLock(false, '');
     } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
       if (!trialLimitLocked) {
@@ -2735,6 +2786,16 @@ async function checkRealConnection() {
 
 window.addEventListener('online', checkRealConnection);
 window.addEventListener('offline', checkRealConnection);
+window.addEventListener('focus', updateSubscriptionNotice);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) updateSubscriptionNotice(); });
+setInterval(() => {
+  const state = getLicenseTimeState();
+  if (state.license && state.expired && !isAdminUnlockedSession() && !isDesktopAdminDevice() && !trialLimitLocked) {
+    persistTrialLock(true, getLicenseExpiryMessage());
+  } else {
+    updateSubscriptionNotice();
+  }
+}, 60 * 1000);
 ['pointerdown', 'keydown', 'touchstart'].forEach(evt => window.addEventListener(evt, resetIdleTimer, { passive: true }));
 
 let appBooted = false;
