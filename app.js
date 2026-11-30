@@ -887,6 +887,23 @@ function buildReceiptWaText(ctx) {
   return lines.join('\n');
 }
 
+function buildReceiptHtml(item, card, markResult) {
+  const storeName = ($('storeName')?.value || '').trim() || card.storeName || 'NAMA TOKO';
+  const agentName = ($('agent')?.value || '').trim() || card.agent || '—';
+  const agentNo = ($('agentNo')?.value || '').trim() || card.agentNo || '';
+  const address = ($('address')?.value || '').trim() || card.address || '';
+  const phone = card.phone || ($('phone')?.value || '').trim() || '';
+  const trxCode = item.trxCode || `TRX-${String(item.date || localToday()).replace(/-/g, '')}-${String(item.id || '').slice(-4).toUpperCase()}`;
+  const issuedAt = new Date(item.createdAt || Date.now()).toLocaleString('id-ID');
+  lastReceiptContext = { item, card, markResult, storeName, agentName, agentNo, address, phone, trxCode, issuedAt };
+  const det = formatTxDetail(item);
+  const amt = Number(item.amount) || 0;
+  const adm = Number(item.adminFee) || 0;
+  const com = Number(item.commission) || 0;
+  const totalBiaya = amt + adm + com;
+  return `<div class="receipt-box"><div class="receipt-head"><strong>${esc(storeName)}</strong><small>Agen: ${esc(agentName)}${agentNo ? ` (${esc(agentNo)})` : ''}</small>${address ? `<small>${esc(address)}</small>` : ''}<small>Bukti Catatan Transaksi · ${esc(item.date)}</small><small>Kode: <b>${esc(trxCode)}</b> · ${esc(issuedAt)}</small></div><div class="receipt-rows"><div><span>Nasabah</span><b>${esc(item.customerName || '—')}</b></div><div><span>Jenis</span><b>${esc(item.type)}</b></div>${det ? `<div><span>Tujuan / Ket.</span><b>${esc(det)}</b></div>` : ''}<div><span>Nominal</span><b>${money(amt)}</b></div><div><span>Biaya Admin</span><b>${money(adm)}</b></div><div><span>Komisi Agen</span><b>${money(com)}</b></div><div class="receipt-total"><span>Total Biaya</span><b>${money(totalBiaya)}</b></div><div><span>Progres Kartu</span><b>${markResult ? `${markResult.total}/${markResult.max}` : '—'}</b></div></div><p class="receipt-foot">Dokumen catatan transaksi agen (bukan struk resmi bank).</p></div>`;
+}
+
 function getReceiptFileName(ctx, ext = 'jpg') {
   const safeCust = String(ctx?.item?.customerName || 'nasabah')
     .toLowerCase()
@@ -2166,7 +2183,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.2',
+    version: '0.6.3',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
