@@ -2593,7 +2593,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return; }
   if (target.closest('#copyDeviceIdBtn')) { copyBuyerDeviceId(); return; }
   if (target.closest('#generateBuyerCodeBtn')) { handleGenerateBuyerCode(); return; }
-  if (target.closest('#copyGeneratedCodeBtn')) { copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return;
+  if (target.closest('#copyGeneratedCodeBtn')) { copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return; }
   if (target.closest('#copyBuyerMsgBtn')) { copyBuyerActivationReply(); return; }
   if (target.closest('#sendPaymentProofWaBtn')) { sendPaymentProofToAdminWa(); return; }
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
@@ -2778,5 +2778,4 @@ if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
 } else {
   bootApp();
-}
 }
