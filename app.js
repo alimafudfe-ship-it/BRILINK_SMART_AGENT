@@ -2393,7 +2393,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.6',
+    version: '0.6.7',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -2506,9 +2506,9 @@ function handleDelegatedClick(e) {
   if (target.closest('#removePassBtn')) { handleRemovePass(); return; }
   if (target.closest('#lockAppNowBtn')) { handleLockAppNow(); return; }
   if (target.closest('#unlockSubmitBtn')) { handleUnlockSubmit(e); return; }
-  if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return;
-  if (target.closest('#copyDeviceIdBtn')) { copyBuyerDeviceId(); return;
-  if (target.closest('#generateBuyerCodeBtn')) { handleGenerateBuyerCode(); return;
+  if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return; }
+  if (target.closest('#copyDeviceIdBtn')) { copyBuyerDeviceId(); return; }
+  if (target.closest('#generateBuyerCodeBtn')) { handleGenerateBuyerCode(); return; }
   if (target.closest('#copyGeneratedCodeBtn')) { copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return; }
   if (target.closest('#sendPaymentProofWaBtn')) { sendPaymentProofToAdminWa(); return; }
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
