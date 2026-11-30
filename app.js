@@ -92,7 +92,7 @@ function loadTeamContacts() {
       const data = JSON.parse(raw);
       ownerWaPhone = String(data.ownerWa || '').trim();
       staffWaPhone = String(data.staffWa || '').trim();
-      if (['owner', 'staff'].includes(data.defaultMode)) reportRecipientMode = data.defaultMode;
+      if (['owner', 'staff', 'both'].includes(data.defaultMode)) reportRecipientMode = data.defaultMode;
     }
   } catch (e) {}
   if ($('ownerWaInput')) $('ownerWaInput').value = ownerWaPhone;
@@ -105,7 +105,7 @@ function saveTeamContacts() {
   ownerWaPhone = ($('ownerWaInput')?.value || '').trim();
   staffWaPhone = ($('staffWaInput')?.value || '').trim();
   const sel = $('reportRecipientSelect')?.value;
-  if (['owner', 'staff'].includes(sel)) reportRecipientMode = sel;
+  if (['owner', 'staff', 'both'].includes(sel)) reportRecipientMode = sel;
   try {
     localStorage.setItem('brilink-team-wa-v055', JSON.stringify({
       ownerWa: ownerWaPhone,
@@ -121,9 +121,19 @@ function getSelectedReportTarget() {
   const mode = $('reportRecipientSelect')?.value || reportRecipientMode || 'owner';
   const ownerNorm = normalizeWaPhone(ownerWaPhone);
   const staffNorm = normalizeWaPhone(staffWaPhone);
+  if (mode === 'both') {
+    return {
+      mode: 'both',
+      roleLabel: 'Pemilik & Karyawan',
+      rawPhone: [ownerWaPhone, staffWaPhone].filter(Boolean).join(' & '),
+      waPhone: ownerNorm || staffNorm,
+      ownerPhone: ownerNorm,
+      staffPhone: staffNorm
+    };
+  }
   if (mode === 'staff') {
     return {
-      mode,
+      mode: 'staff',
       roleLabel: 'HP Karyawan / Yang Kerja',
       rawPhone: staffWaPhone,
       waPhone: staffNorm,
@@ -147,8 +157,15 @@ function updateReportTargetHint() {
   const target = getSelectedReportTarget();
   const ownerTxt = normalizeWaPhone(ownerWaPhone) ? ownerWaPhone : 'belum diisi';
   const staffTxt = normalizeWaPhone(staffWaPhone) ? staffWaPhone : 'belum diisi';
-  const activeTxt = target.waPhone ? `${target.roleLabel} (${target.rawPhone})` : `${target.roleLabel} (belum diisi — pilih kontak di WA)`;
-  hintEl.textContent = `Tujuan kirim laporan saat ini: ${activeTxt}. Tersimpan — Pemilik: ${ownerTxt} · Karyawan/Yang kerja: ${staffTxt} (tidak dikirim ke nomor HP nasabah).`;
+  let activeTxt = '';
+  if (target.mode === 'both') {
+    activeTxt = (target.ownerPhone || target.staffPhone)
+      ? `Pemilik (${ownerTxt}) & Karyawan (${staffTxt})`
+      : 'Pemilik & Karyawan (nomor HP belum diisi)';
+  } else {
+    activeTxt = target.waPhone ? `${target.roleLabel} (${target.rawPhone})` : `${target.roleLabel} (belum diisi — pilih kontak di WhatsApp)`;
+  }
+  hintEl.textContent = `Tujuan kirim WhatsApp saat ini: ${activeTxt}. Tersimpan — Pemilik: ${ownerTxt} · Karyawan/Yang kerja: ${staffTxt}.`;
 }
 
 async function hashSecret(plain, salt = 'brilink-v044') {
@@ -1142,13 +1159,17 @@ function openWaForText(waPhone, text) {
 
 function sendReportViaWa() {
   const target = getSelectedReportTarget();
+  if (target.mode === 'both') {
+    sendReportToBothWa();
+    return;
+  }
   const doSend = () => {
     if (!lastReportWaText) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
     const url = openWaForText(target.waPhone, lastReportWaText);
     if (!target.waPhone) {
-      showToast(`${target.roleLabel} belum diisi — membuka WhatsApp agar Anda bisa memilih kontak ${target.roleLabel.toLowerCase()}.`, 'info', 4000);
+      showToast(`${target.roleLabel} belum diisi — membuka WhatsApp agar Anda bisa memilih kontak tujuan.`, 'info', 4000);
     } else {
-      showToast(`Mengirim laporan ke ${target.roleLabel} (${target.rawPhone})…`, 'info', 3000);
+      showToast(`Mengirim laporan WhatsApp ke ${target.roleLabel} (${target.rawPhone})…`, 'info', 3000);
     }
     window.open(url, '_blank', 'noopener,noreferrer');
   };
@@ -1720,7 +1741,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.5.8',
+    version: '0.5.9',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -1775,7 +1796,7 @@ async function importData(e) {
     if (parsed.teamContacts) {
       ownerWaPhone = String(parsed.teamContacts.ownerWa || '').trim();
       staffWaPhone = String(parsed.teamContacts.staffWa || '').trim();
-      if (['owner', 'staff'].includes(parsed.teamContacts.defaultMode)) reportRecipientMode = parsed.teamContacts.defaultMode;
+      if (['owner', 'staff', 'both'].includes(parsed.teamContacts.defaultMode)) reportRecipientMode = parsed.teamContacts.defaultMode;
       try { localStorage.setItem('brilink-team-wa-v055', JSON.stringify({ ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode })); } catch (err2) {}
       loadTeamContacts();
     }
@@ -1829,9 +1850,6 @@ function handleDelegatedClick(e) {
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
   if (target.closest('#reportPdfDownloadBtn')) { downloadReportPdfOnly(); return; }
   if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
-  if (target.closest('#reportWaBothBtn')) { sendReportToBothWa(); return; }
-  if (target.closest('#reportPdfWaBtn')) { sendReportPdfViaWa(); return; }
-  if (target.closest('#reportPdfBothWaBtn')) { sendReportPdfToBothWa(); return; }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
     $('customer')?.focus();
@@ -1914,7 +1932,7 @@ function bindEvents() {
   }
   if ($('reportRecipientSelect')) {
     $('reportRecipientSelect').addEventListener('change', e => {
-      reportRecipientMode = ['owner', 'staff'].includes(e.target.value) ? e.target.value : 'owner';
+      reportRecipientMode = ['owner', 'staff', 'both'].includes(e.target.value) ? e.target.value : 'owner';
       updateReportTargetHint();
     });
   }
