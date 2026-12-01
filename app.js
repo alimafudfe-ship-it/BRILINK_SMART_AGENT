@@ -214,6 +214,26 @@ function loadTrialLockState() {
 const ADMIN_MASTER_KEY = 'ADMIN-ALIMAFUD-2026';
 const ADMIN_SESSION_STORAGE_KEY = 'brilink-admin-unlocked-v1';
 const OWNER_DEVICE_STORAGE_KEY = 'brilink-owner-device-v1';
+let ownerSecretTapCount = 0;
+let ownerSecretTapTimer = null;
+
+function promptHiddenOwnerAccess() {
+  if (isAdminUnlockedSession()) {
+    isAppUnlocked = true;
+    updateLockUi();
+    showToast('Perangkat ini sudah terdaftar sebagai OWNER. Akses penuh aktif otomatis.', 'success', 3500);
+    return;
+  }
+  const enteredKey = window.prompt('Akses khusus OWNER — masukkan kunci pemilik:');
+  if (enteredKey === null) return;
+  if (String(enteredKey).trim().toUpperCase() === ADMIN_MASTER_KEY) {
+    activateAdminMode(`Perangkat ${getOrCreateDeviceId()} berhasil didaftarkan sebagai OWNER.`);
+    updateLockUi();
+  } else {
+    showToast('Kunci OWNER tidak sesuai. Akses pemilik tidak dibuka.', 'error', 4200);
+  }
+}
+
 
 function getRegisteredOwnerDevice() {
   try {
@@ -252,7 +272,7 @@ function registerOwnerDevice(source = 'owner-key') {
       enabled: true,
       enrolledAt: Date.now(),
       source,
-      version: '0.7.8'
+      version: '0.8.0'
     }));
     localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
   } catch (e) {
@@ -440,8 +460,7 @@ function updateSubscriptionNotice() {
     return;
   }
   if (!state.license) {
-    notice.textContent = 'Belum ada langganan aktif. Anda masih dapat melihat dan mengelola data yang sudah ada, tetapi penambahan nasabah baru memerlukan aktivasi paket.';
-    notice.classList.remove('hidden');
+    notice.classList.add('hidden');
     return;
   }
   if (state.expired) {
@@ -449,13 +468,9 @@ function updateSubscriptionNotice() {
     notice.classList.remove('hidden');
     return;
   }
-  if (state.remainingMs > 24 * 60 * 60 * 1000) {
-    notice.classList.add('hidden');
-    return;
-  }
-  const hours = Math.max(1, Math.ceil(state.remainingMs / (60 * 60 * 1000)));
-  notice.textContent = `Paket Anda akan habis dalam ${hours} jam. Silakan perpanjang melalui admin WhatsApp 085697834766.`;
-  notice.classList.remove('hidden');
+  // Peringatan hanya muncul setelah lisensi benar-benar kedaluwarsa.
+  notice.classList.add('hidden');
+  return;
 }
 
 async function copyTextWithToast(val, label) {
@@ -2699,23 +2714,20 @@ function handleDelegatedClick(e) {
   const target = (rawTarget && rawTarget.nodeType === 1) ? rawTarget : rawTarget?.parentElement;
   if (!target || typeof target.closest !== 'function') return;
 
-  if (target.closest('#ownerModeBtn')) {
-    if (isAdminUnlockedSession()) {
-      isAppUnlocked = true;
-      updateLockUi();
-      showToast('Perangkat ini sudah terdaftar sebagai OWNER. Akses penuh aktif otomatis.', 'success', 3500);
-      return;
-    }
-    const enteredKey = window.prompt('Masukkan kunci OWNER untuk membuka akses pemilik:');
-    if (enteredKey === null) return;
-    if (String(enteredKey).trim().toUpperCase() === ADMIN_MASTER_KEY) {
-      activateAdminMode(`Perangkat ${getOrCreateDeviceId()} berhasil didaftarkan sebagai OWNER. Berikutnya dikenali otomatis.`);
-      updateLockUi();
-    } else {
-      showToast('Kunci OWNER tidak sesuai. Akses pemilik tidak dibuka.', 'error', 4200);
+  if (target.closest('#appBrandTitle')) {
+    ownerSecretTapCount += 1;
+    if (ownerSecretTapTimer) clearTimeout(ownerSecretTapTimer);
+    ownerSecretTapTimer = setTimeout(() => { ownerSecretTapCount = 0; ownerSecretTapTimer = null; }, 2200);
+    if (ownerSecretTapCount >= 5) {
+      ownerSecretTapCount = 0;
+      if (ownerSecretTapTimer) clearTimeout(ownerSecretTapTimer);
+      ownerSecretTapTimer = null;
+      promptHiddenOwnerAccess();
     }
     return;
   }
+
+  if (target.closest('#ownerModeBtn')) { promptHiddenOwnerAccess(); return; }
 
   const wsBtn = target.closest('[data-ws-theme]');
   if (wsBtn) { applyWorkspaceTheme(wsBtn.dataset.wsTheme); return; }
