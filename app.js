@@ -550,9 +550,14 @@ function updateLockUi() {
 
   if (shouldLock) {
     if (trialBanner) trialBanner.classList.add('hidden');
-    if (subBox) subBox.classList.add('hidden');
-    if (passTitle) passTitle.textContent = 'Kunci Aplikasi';
-    if (passDesc) passDesc.innerHTML = 'Masukkan password untuk membuka <strong>BRILink Smart Agent</strong>.';
+    // Paket langganan tetap ditampilkan pada layar kunci agar pengguna
+    // dapat melihat paket, ID perangkat, cara pembayaran, dan memasukkan kode aktivasi.
+    // Password aplikasi tetap diminta untuk membuka aplikasi; kode aktivasi tetap
+    // diproses oleh handleUnlockSubmit sesuai mekanisme lisensi yang ada.
+    if (subBox) subBox.classList.remove('hidden');
+    if ($('closeSubscriptionBtn')) $('closeSubscriptionBtn').classList.add('hidden');
+    if (passTitle) passTitle.textContent = 'Kunci Aplikasi / Aktivasi Langganan';
+    if (passDesc) passDesc.innerHTML = 'Masukkan password untuk membuka <strong>BRILink Smart Agent</strong>, atau gunakan kode aktivasi jika Anda berlangganan.';
     if ($('unlockPassInput')) { $('unlockPassInput').value = ''; setTimeout(() => $('unlockPassInput')?.focus(), 60); }
     if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
     if ($('recoveryResetBox')) $('recoveryResetBox').classList.add('hidden');
