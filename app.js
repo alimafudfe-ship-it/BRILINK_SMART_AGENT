@@ -644,13 +644,12 @@ function updateLockUi() {
   const buyerHasLicense = Boolean(boundLic && !licenseExpired);
   const firstSetupNeeded = buyerHasLicense && !appPassEnabled && !adminAccess;
   const shouldLock = !adminAccess && (!buyerHasLicense || firstSetupNeeded || (appPassEnabled && !isAppUnlocked));
-  const saveBtn = $('saveBtn');
   const saveAndTxBtn = $('saveAndTxBtn');
   const isEditingCard = cardFormMode === 'edit' && Boolean(currentCardId);
-  if (saveBtn || saveAndTxBtn) {
+  if (saveAndTxBtn) {
     const hasActiveLicense = Boolean(boundLic && !licenseExpired);
     const blocked = Boolean(!adminAccess && !isEditingCard && !hasActiveLicense);
-    [saveBtn, saveAndTxBtn].filter(Boolean).forEach(btn => {
+    [saveAndTxBtn].forEach(btn => {
       btn.disabled = blocked;
       btn.title = blocked
         ? (licenseExpired ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : 'Aktifkan paket langganan untuk menambah nasabah baru.')
@@ -1004,15 +1003,15 @@ async function updateActiveCustomerBadge() {
 
 function updateCardFormModeUi() {
   const badge = $('cardFormModeBadge');
-  const saveBtn = $('saveBtn');
+  const saveAndTxBtn = $('saveAndTxBtn');
   const cancelBtn = $('cancelEditBtn');
   const isEdit = (cardFormMode === 'edit' && Boolean(currentCardId));
   if (badge) {
     badge.textContent = isEdit ? 'Mode: Edit Data Nasabah' : 'Mode: Tambah Nasabah Baru';
     badge.classList.toggle('edit-mode', isEdit);
   }
-  if (saveBtn) {
-    saveBtn.textContent = isEdit ? 'Simpan Perubahan' : 'Simpan Nasabah Baru';
+  if (saveAndTxBtn) {
+    saveAndTxBtn.textContent = isEdit ? 'Simpan Perubahan & Kembali ke Transaksi' : 'Simpan & Lanjut Transaksi';
   }
   if (cancelBtn) {
     cancelBtn.classList.toggle('hidden', !isEdit);
@@ -2829,7 +2828,6 @@ function handleDelegatedClick(e) {
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
   if (target.closest('#recoveryResetBtn')) { handleRecoveryResetPass(); return; }
   if (target.closest('#resetChecklistBtn')) { resetCompletedCycle(); return; }
-  if (target.closest('#saveBtn')) { save(); return; }
   if (target.closest('#saveAndTxBtn')) { save({ goToTx: true }); return; }
   if (target.closest('#printBtn')) { triggerPrint('card'); return; }
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
