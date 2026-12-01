@@ -184,15 +184,10 @@ async function hashSecret(plain, salt = 'brilink-v044') {
 
 function loadTrialLockState() {
   try {
-    if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
+      if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
       trialLimitLocked = false;
       trialLockReason = '';
       isAppUnlocked = true;
-      return;
-    }
-    if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
-      trialLimitLocked = false;
-      trialLockReason = '';
       try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
       return;
     }
@@ -356,8 +351,13 @@ function updateSubscriptionNotice() {
   if (!notice) return;
   const state = getLicenseTimeState();
   const isAdmin = isAdminUnlockedSession() || isDesktopAdminDevice();
-  if (isAdmin || !state.license) {
+  if (isAdmin) {
     notice.classList.add('hidden');
+    return;
+  }
+  if (!state.license) {
+    notice.textContent = 'Belum ada langganan aktif. Anda masih dapat melihat dan mengelola data yang sudah ada, tetapi penambahan nasabah baru memerlukan aktivasi paket.';
+    notice.classList.remove('hidden');
     return;
   }
   if (state.expired) {
@@ -459,18 +459,7 @@ function persistTrialLock(locked, reason = '') {
 
 function loadPassConfig() {
   try {
-    const bound = getValidBoundLicense();
-    if (bound && !bound.expired) {
-      appPassHash = '';
-      appRecoveryHash = '';
-      autoLockMinutes = 0;
-      appPassEnabled = false;
-      isAppUnlocked = true;
-      trialLimitLocked = false;
-      trialLockReason = '';
-      try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
-      return;
-    }
+    // Password aplikasi berdiri sendiri dan tidak boleh dinonaktifkan oleh status lisensi.
     const raw = localStorage.getItem('brilink-app-lock');
     if (!raw) { appPassHash = ''; appRecoveryHash = ''; autoLockMinutes = 0; appPassEnabled = false; isAppUnlocked = true; return; }
     const cfg = JSON.parse(raw);
@@ -524,7 +513,9 @@ function updateLockUi() {
   const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
   const keygen = document.querySelector('.seller-keygen-box');
   if (keygen) keygen.classList.toggle('hidden', !adminAccess);
-  if (adminAccess || (boundLic && !licenseExpired)) {
+  // Hanya sesi OWNER yang melewati kunci password. Lisensi pelanggan
+  // tidak pernah membuka password aplikasi secara otomatis.
+  if (adminAccess) {
     trialLimitLocked = false;
     isAppUnlocked = true;
   }
@@ -534,8 +525,11 @@ function updateLockUi() {
   const saveBtn = $('saveBtn');
   const isEditingCard = cardFormMode === 'edit' && Boolean(currentCardId);
   if (saveBtn) {
-    saveBtn.disabled = Boolean(licenseExpired && !adminAccess && !isEditingCard);
-    saveBtn.title = saveBtn.disabled ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : '';
+    const hasActiveLicense = Boolean(boundLic && !licenseExpired);
+    saveBtn.disabled = Boolean(!adminAccess && !isEditingCard && !hasActiveLicense);
+    saveBtn.title = saveBtn.disabled
+      ? (licenseExpired ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : 'Aktifkan paket langganan untuk menambah nasabah baru.')
+      : '';
   }
   syncPlanCardHighlight();
   updateSubscriptionNotice();
@@ -631,22 +625,34 @@ async function handleUnlockSubmit(e) {
     const expectedCode = await computeDeviceActivationCode(curDev, planKey);
     if (upperEntered === expectedCode) {
       saveBoundLicense(curDev, planKey, upperEntered);
-      isAppUnlocked = true;
+      isAppUnlocked = !appPassEnabled;
       persistTrialLock(false, '');
       updateLockUi();
-      resetIdleTimer();
-      showToast(`Aktivasi 1 HP berhasil (${LICENSE_PLANS[planKey].label} · ${LICENSE_PLANS[planKey].days} hari)!`, 'success', 4500);
+      if (appPassEnabled) {
+        if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Langganan berhasil diaktifkan. Sekarang masukkan password aplikasi Anda.';
+        if ($('unlockPassInput')) $('unlockPassInput').value = '';
+        showToast('Langganan aktif. Masukkan password aplikasi untuk melanjutkan.', 'success', 4500);
+      } else {
+        resetIdleTimer();
+        showToast(`Aktivasi 1 HP berhasil (${LICENSE_PLANS[planKey].label} · ${LICENSE_PLANS[planKey].days} hari)!`, 'success', 4500);
+      }
       return;
     } else {
       const otherKey = planKey === 'yearly' ? 'monthly' : 'yearly';
       const otherCode = await computeDeviceActivationCode(curDev, otherKey);
       if (upperEntered === otherCode) {
         saveBoundLicense(curDev, otherKey, upperEntered);
-        isAppUnlocked = true;
+        isAppUnlocked = !appPassEnabled;
         persistTrialLock(false, '');
         updateLockUi();
-        resetIdleTimer();
-        showToast(`Aktivasi 1 HP berhasil (${LICENSE_PLANS[otherKey].label})!`, 'success', 4500);
+        if (appPassEnabled) {
+          if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Langganan berhasil diaktifkan. Sekarang masukkan password aplikasi Anda.';
+          if ($('unlockPassInput')) $('unlockPassInput').value = '';
+          showToast('Langganan aktif. Masukkan password aplikasi untuk melanjutkan.', 'success', 4500);
+        } else {
+          resetIdleTimer();
+          showToast(`Aktivasi 1 HP berhasil (${LICENSE_PLANS[otherKey].label})!`, 'success', 4500);
+        }
         return;
       }
       if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `Kode aktivasi tidak sesuai untuk ID HP ini (${curDev}). Pastikan kode dibuat khusus untuk ID HP ini.`;
@@ -1062,9 +1068,14 @@ async function save() {
     const isEditing = (cardFormMode === 'edit' && Boolean(currentCardId) && allCards.some(c => c.id === currentCardId));
     const licenseState = getLicenseTimeState();
     const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
-    if (!isEditing && licenseState.license && licenseState.expired && !adminAccess) {
+    if (!isEditing && !adminAccess && (!licenseState.license || licenseState.expired)) {
       updateLockUi();
-      showToast('Langganan telah habis. Anda tetap dapat melihat data dan laporan, tetapi tidak dapat menambah nasabah baru. Silakan perpanjang langganan.', 'warn', 6000);
+      showToast(
+        licenseState.expired
+          ? 'Langganan telah habis. Data lama tetap dapat dilihat dan diedit, tetapi nasabah baru hanya dapat ditambahkan setelah perpanjangan.'
+          : 'Aktivasi langganan diperlukan sebelum menambahkan nasabah baru. Data yang sudah ada tetap dapat dilihat dan diedit.',
+        'warn', 6500
+      );
       return;
     }
     const id = isEditing ? currentCardId : genId('card');
@@ -2548,6 +2559,15 @@ async function importData(e) {
     const incomingCards = Array.isArray(parsed.cards) ? parsed.cards : [];
     const incomingTxs = Array.isArray(parsed.transactions) ? parsed.transactions : [];
     const incomingRates = Array.isArray(parsed.rates) ? parsed.rates : [];
+    const currentCards = await all('cards');
+    const currentIds = new Set(currentCards.map(card => card.id));
+    const addsNewCustomers = incomingCards.some(card => card && card.id && !currentIds.has(card.id));
+    const importLicense = getLicenseTimeState();
+    const importAdmin = isAdminUnlockedSession() || isDesktopAdminDevice();
+    if (addsNewCustomers && !importAdmin && (!importLicense.license || importLicense.expired)) {
+      showToast('Restore ini berisi nasabah baru. Aktifkan/perpanjang langganan terlebih dahulu, atau masuk sebagai OWNER untuk pemulihan data.', 'warn', 6500);
+      return;
+    }
     if (!confirm(`Pulihkan ${incomingCards.length} kartu, ${incomingTxs.length} transaksi, dan ${incomingRates.length} tarif dari file backup? Data lama akan diganti.`)) return;
     await clearStore('cards');
     await clearStore('transactions');
