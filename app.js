@@ -316,6 +316,7 @@ const DEVICE_ID_STORAGE_KEY = 'brilink-device-id-v1';
 const LICENSE_STATE_STORAGE_KEY = 'brilink-license-binding-v1';
 const SELLER_LICENSE_SALT = 'BRILINK-ALIMAFUD-2026-1HP1KODE';
 const BUYER_FIRST_SETUP_KEY = 'brilink-buyer-first-password-setup-v079';
+const APP_SESSION_STORAGE_KEY = 'brilink-app-session-v081';
 
 function getOrCreateDeviceId() {
   try {
@@ -427,7 +428,7 @@ async function handleBuyerFirstPasswordSetup() {
   const hash = await hashSecret(p1, 'brilink-pass');
   const recoveryHash = await hashSecret(recovery.toLowerCase(), 'brilink-recovery');
   savePassConfig(true, hash, recoveryHash, 0);
-  isAppUnlocked = true;
+  persistAppSession(true);
   try { localStorage.setItem(BUYER_FIRST_SETUP_KEY, 'complete'); } catch (e) {}
   ['buyerFirstPass','buyerFirstPassConfirm','buyerFirstRecovery'].forEach(id => { if ($(id)) $(id).value = ''; });
   updateLockUi();
@@ -563,6 +564,14 @@ function persistTrialLock(locked, reason = '') {
   updateLockUi();
 }
 
+function persistAppSession(unlocked) {
+  isAppUnlocked = Boolean(unlocked);
+  try {
+    if (isAppUnlocked) localStorage.setItem(APP_SESSION_STORAGE_KEY, '1');
+    else localStorage.removeItem(APP_SESSION_STORAGE_KEY);
+  } catch (e) {}
+}
+
 function loadPassConfig() {
   try {
     // Password aplikasi berdiri sendiri dan tidak boleh dinonaktifkan oleh status lisensi.
@@ -573,7 +582,8 @@ function loadPassConfig() {
     appRecoveryHash = String(cfg.recoveryHash || '');
     autoLockMinutes = Math.max(0, Number(cfg.autoLockMinutes) || 0);
     appPassEnabled = Boolean(cfg.enabled && appPassHash);
-    isAppUnlocked = !appPassEnabled;
+    // Sesi pembeli dipertahankan setelah refresh/tutup-buka browser sampai Logout/Kunci manual.
+    isAppUnlocked = !appPassEnabled || localStorage.getItem(APP_SESSION_STORAGE_KEY) === '1';
   } catch (e) { appPassHash = ''; appRecoveryHash = ''; autoLockMinutes = 0; appPassEnabled = false; isAppUnlocked = true; }
 }
 
@@ -583,7 +593,11 @@ function savePassConfig(enabled, hash, recoveryHash, autoMins) {
   appRecoveryHash = appPassEnabled ? String(recoveryHash || '') : '';
   autoLockMinutes = appPassEnabled ? Math.max(0, Number(autoMins) || 0) : 0;
   isAppUnlocked = !appPassEnabled;
-  try { localStorage.setItem('brilink-app-lock', JSON.stringify({ enabled: appPassEnabled, hash: appPassHash, recoveryHash: appRecoveryHash, autoLockMinutes })); } catch (e) {}
+  try {
+    localStorage.setItem('brilink-app-lock', JSON.stringify({ enabled: appPassEnabled, hash: appPassHash, recoveryHash: appRecoveryHash, autoLockMinutes }));
+    if (appPassEnabled) localStorage.setItem(APP_SESSION_STORAGE_KEY, '1');
+    else localStorage.removeItem(APP_SESSION_STORAGE_KEY);
+  } catch (e) {}
   updateLockUi();
   resetIdleTimer();
 }
@@ -593,7 +607,7 @@ function resetIdleTimer() {
   if (!appPassEnabled || !isAppUnlocked || autoLockMinutes <= 0) return;
   idleTimerId = setTimeout(() => {
     if (appPassEnabled && isAppUnlocked) {
-      isAppUnlocked = false;
+      persistAppSession(false);
       updateLockUi();
       showToast(`Aplikasi terkunci otomatis setelah ${autoLockMinutes} menit tidak aktif.`, 'warn', 4000);
     }
@@ -631,13 +645,17 @@ function updateLockUi() {
   const firstSetupNeeded = buyerHasLicense && !appPassEnabled && !adminAccess;
   const shouldLock = !adminAccess && (!buyerHasLicense || firstSetupNeeded || (appPassEnabled && !isAppUnlocked));
   const saveBtn = $('saveBtn');
+  const saveAndTxBtn = $('saveAndTxBtn');
   const isEditingCard = cardFormMode === 'edit' && Boolean(currentCardId);
-  if (saveBtn) {
+  if (saveBtn || saveAndTxBtn) {
     const hasActiveLicense = Boolean(boundLic && !licenseExpired);
-    saveBtn.disabled = Boolean(!adminAccess && !isEditingCard && !hasActiveLicense);
-    saveBtn.title = saveBtn.disabled
-      ? (licenseExpired ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : 'Aktifkan paket langganan untuk menambah nasabah baru.')
-      : '';
+    const blocked = Boolean(!adminAccess && !isEditingCard && !hasActiveLicense);
+    [saveBtn, saveAndTxBtn].filter(Boolean).forEach(btn => {
+      btn.disabled = blocked;
+      btn.title = blocked
+        ? (licenseExpired ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : 'Aktifkan paket langganan untuk menambah nasabah baru.')
+        : '';
+    });
   }
   syncPlanCardHighlight();
   updateSubscriptionNotice();
@@ -686,7 +704,7 @@ async function handleSetOrChangePass() {
   const h = await hashSecret(p1, 'brilink-pass');
   const rh = await hashSecret(rec.toLowerCase(), 'brilink-recovery');
   savePassConfig(true, h, rh, mins);
-  isAppUnlocked = true;
+  persistAppSession(true);
   updateLockUi();
   resetIdleTimer();
   if ($('newPassInput')) $('newPassInput').value = '';
@@ -704,7 +722,7 @@ function handleRemovePass() {
 
 function handleLockAppNow() {
   if (!appPassEnabled) return;
-  isAppUnlocked = false;
+  persistAppSession(false);
   updateLockUi();
 }
 
@@ -719,7 +737,7 @@ async function handleUnlockSubmit(e) {
   if (currentLicense && !currentLicense.expired && appPassEnabled && appPassHash) {
     const h = await hashSecret(entered, 'brilink-pass');
     if (h === appPassHash) {
-      isAppUnlocked = true;
+      persistAppSession(true);
       persistTrialLock(false, '');
       updateLockUi();
       resetIdleTimer();
@@ -1144,8 +1162,16 @@ async function selectActiveCustomerById(id, switchToTx = false, mode = 'edit') {
   const c = await getOne('cards', id);
   if (!c) return;
   fill(c, mode);
-  if (mode === 'edit') { setCardFormExpanded(true); }
-  if (switchToTx) setRightTab('transactions');
+  if (switchToTx) {
+    // Pilih nasabah untuk transaksi tanpa membuka/mengarahkan pengguna ke form edit data.
+    setCardFormExpanded(false);
+    setRightTab('transactions');
+    if ($('txCustomer')) $('txCustomer').value = id;
+    await updateSuggestedRates();
+    $('txType')?.focus();
+  } else if (mode === 'edit') {
+    setCardFormExpanded(true);
+  }
 }
 
 async function refresh() {
@@ -1169,7 +1195,7 @@ async function refresh() {
   updateLockUi();
 }
 
-async function save() {
+async function save(options = {}) {
   try {
     const v = values();
     if (!v.storeName || !v.agent || !v.customer) {
@@ -1206,8 +1232,13 @@ async function save() {
     resetFormForNextNewCustomer(true);
     await refresh();
     await fillCustomerOptions(id);
-    $('customer')?.focus();
-    showToast(isEditing ? `Perubahan data "${savedName}" disimpan. Form siap input nasabah baru.` : `Data "${savedName}" tersimpan! Form otomatis siap untuk input nasabah baru.`, 'success', 3800);
+    if (options.goToTx) {
+      await selectActiveCustomerById(id, true, 'view');
+      showToast(`Data "${savedName}" tersimpan. Silakan lanjut catat transaksinya.`, 'success', 4200);
+    } else {
+      $('customer')?.focus();
+      showToast(isEditing ? `Perubahan data "${savedName}" disimpan. Form siap input nasabah baru.` : `Data "${savedName}" tersimpan! Form otomatis siap untuk input nasabah baru.`, 'success', 3800);
+    }
   } catch (err) {
     showToast('Gagal menyimpan kartu: ' + (err?.message || err), 'error', 4500);
   }
@@ -1779,7 +1810,7 @@ async function addTransaction() {
     if (!Number.isFinite(adminFee) || adminFee < 0) { showToast('Biaya admin harus berupa angka 0 atau lebih.', 'error'); return; }
     const card = await getOne('cards', customerId);
     if (!card) { showToast('Data nasabah tidak ditemukan.', 'error'); return; }
-    if (currentCardId !== customerId) { fill(card, 'edit'); }
+    if (currentCardId !== customerId) { fill(card, 'view'); setCardFormExpanded(false); }
     const detailText = [detailPrimary, detailSecondary].filter(Boolean).join(' · ');
     const trxCode = `TRX-${date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, createdAt: Date.now() };
@@ -2799,6 +2830,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#recoveryResetBtn')) { handleRecoveryResetPass(); return; }
   if (target.closest('#resetChecklistBtn')) { resetCompletedCycle(); return; }
   if (target.closest('#saveBtn')) { save(); return; }
+  if (target.closest('#saveAndTxBtn')) { save({ goToTx: true }); return; }
   if (target.closest('#printBtn')) { triggerPrint('card'); return; }
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
   if (target.closest('#reportPdfDownloadBtn')) { downloadReportPdfOnly(); return; }
@@ -2840,7 +2872,7 @@ function handleDelegatedClick(e) {
   }
 
   const loadBtn = target.closest('[data-load]');
-  if (loadBtn) { selectActiveCustomerById(loadBtn.dataset.load, true, 'edit'); return; }
+  if (loadBtn) { selectActiveCustomerById(loadBtn.dataset.load, true, 'view'); return; }
 
   const delBtn = target.closest('[data-del]');
   if (delBtn) {
@@ -2895,7 +2927,7 @@ function bindEvents() {
   if ($('txCustomer')) {
     $('txCustomer').addEventListener('change', async e => {
       const id = e.target.value;
-      if (id) { await selectActiveCustomerById(id, false, 'edit'); }
+      if (id) { await selectActiveCustomerById(id, true, 'view'); }
       else { resetFormForNextNewCustomer(true); }
     });
   }
