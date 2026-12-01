@@ -2611,6 +2611,26 @@ function handleDelegatedClick(e) {
   if (target.closest('#removePassBtn')) { handleRemovePass(); return; }
   if (target.closest('#lockAppNowBtn')) { handleLockAppNow(); return; }
   if (target.closest('#unlockSubmitBtn')) { handleUnlockSubmit(e); return; }
+  if (target.closest('#openSubscriptionBtn')) {
+    const ov = $('lockOverlay');
+    if (ov) ov.classList.remove('hidden');
+    $('subscriptionBox')?.classList.remove('hidden');
+    $('trialLimitBanner')?.classList.add('hidden');
+    $('passUnlockFields')?.classList.remove('hidden');
+    $('passUnlockActions')?.classList.remove('hidden');
+    if ($('lockTitle')) $('lockTitle').textContent = 'Aktivasi / Perpanjangan Langganan';
+    if ($('lockPassDesc')) $('lockPassDesc').textContent = 'Pilih paket, lakukan pembayaran, lalu masukkan kode aktivasi yang diberikan admin.';
+    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
+    if ($('buyerDeviceIdDisplay')) $('buyerDeviceIdDisplay').textContent = getOrCreateDeviceId();
+    syncPlanCardHighlight();
+    return;
+  }
+  if (target.closest('#closeSubscriptionBtn')) {
+    const ov = $('lockOverlay');
+    if (ov && !(appPassEnabled && !isAppUnlocked)) ov.classList.add('hidden');
+    else if (ov) { $('subscriptionBox')?.classList.add('hidden'); }
+    return;
+  }
   if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return; }
   if (target.closest('#copyDeviceIdBtn')) { copyBuyerDeviceId(); return; }
   if (target.closest('#generateBuyerCodeBtn')) { handleGenerateBuyerCode(); return; }
