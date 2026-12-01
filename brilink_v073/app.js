@@ -213,10 +213,27 @@ function loadTrialLockState() {
 
 const ADMIN_MASTER_KEY = 'ADMIN-ALIMAFUD-2026';
 const ADMIN_SESSION_STORAGE_KEY = 'brilink-admin-unlocked-v1';
+const OWNER_DEVICE_STORAGE_KEY = 'brilink-owner-device-v1';
 
 function isAdminUnlockedSession() {
   try {
-    return localStorage.getItem(ADMIN_SESSION_STORAGE_KEY) === '1';
+    const currentDeviceId = getOrCreateDeviceId();
+    const savedOwner = localStorage.getItem(OWNER_DEVICE_STORAGE_KEY);
+    if (savedOwner) {
+      const ownerData = JSON.parse(savedOwner);
+      return Boolean(ownerData && ownerData.deviceId === currentDeviceId && ownerData.enabled === true);
+    }
+    // Migrasi status admin versi sebelumnya agar pemilik tidak perlu memasukkan kunci lagi.
+    if (localStorage.getItem(ADMIN_SESSION_STORAGE_KEY) === '1') {
+      localStorage.setItem(OWNER_DEVICE_STORAGE_KEY, JSON.stringify({
+        deviceId: currentDeviceId,
+        enabled: true,
+        enrolledAt: Date.now(),
+        source: 'migration-v0.7.4'
+      }));
+      return true;
+    }
+    return false;
   } catch (e) {
     return false;
   }
@@ -224,8 +241,18 @@ function isAdminUnlockedSession() {
 
 function setAdminUnlockedSession(active = true) {
   try {
-    if (active) localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
-    else localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+    if (active) {
+      localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
+      localStorage.setItem(OWNER_DEVICE_STORAGE_KEY, JSON.stringify({
+        deviceId: getOrCreateDeviceId(),
+        enabled: true,
+        enrolledAt: Date.now(),
+        source: 'owner-key'
+      }));
+    } else {
+      localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      localStorage.removeItem(OWNER_DEVICE_STORAGE_KEY);
+    }
   } catch (e) {}
   if (active) {
     isAppUnlocked = true;
@@ -236,9 +263,8 @@ function setAdminUnlockedSession(active = true) {
 }
 
 function isDesktopAdminDevice() {
-  // Perangkat desktop tidak otomatis memperoleh hak admin atau melewati masa langganan.
-  // Akses admin hanya dibuka dengan kunci admin secara eksplisit.
-  return false;
+  // Hak OWNER hanya berlaku pada perangkat yang didaftarkan dengan kunci OWNER.
+  return isAdminUnlockedSession();
 }
 
 function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.') {
@@ -2599,8 +2625,9 @@ function handleDelegatedClick(e) {
 
   if (target.closest('#ownerModeBtn')) {
     if (isAdminUnlockedSession()) {
-      showToast('Mode Pemilik sudah aktif. Akses penuh tanpa langganan pelanggan.', 'success', 3500);
+      isAppUnlocked = true;
       updateLockUi();
+      showToast('Perangkat ini sudah terdaftar sebagai OWNER. Akses penuh aktif otomatis.', 'success', 3500);
       return;
     }
     const enteredKey = window.prompt('Masukkan kunci OWNER untuk membuka akses pemilik:');
