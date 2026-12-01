@@ -319,6 +319,42 @@ const BUYER_FIRST_SETUP_KEY = 'brilink-buyer-first-password-setup-v079';
 const APP_SESSION_STORAGE_KEY = 'brilink-app-session-v081';
 const TRIAL_TX_STORAGE_KEY = 'brilink-trial-transactions-v085';
 const TRIAL_TX_LIMIT = 10;
+const TRIAL_CUSTOMER_STORAGE_KEY = 'brilink-trial-customers-v086';
+const TRIAL_CUSTOMER_LIMIT = 10;
+
+function getTrialCustomerCount(cards = []) {
+  const actualCount = Array.isArray(cards) ? cards.filter(card => card && !card.isSample).length : 0;
+  let savedCount = 0;
+  try { savedCount = Math.max(0, Math.floor(Number(localStorage.getItem(TRIAL_CUSTOMER_STORAGE_KEY)) || 0)); } catch (e) {}
+  return Math.max(actualCount, savedCount);
+}
+
+function setTrialCustomerCount(count) {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  try { localStorage.setItem(TRIAL_CUSTOMER_STORAGE_KEY, String(safeCount)); } catch (e) {}
+  return safeCount;
+}
+
+function showTrialCustomerLimitNotice() {
+  const overlay = $('lockOverlay');
+  const banner = $('trialLimitBanner');
+  const message = $('trialLimitMsg');
+  if (overlay) overlay.classList.remove('hidden');
+  if (banner) banner.classList.remove('hidden');
+  if (message) message.textContent = `Anda telah mencapai batas ${TRIAL_CUSTOMER_LIMIT} nasabah pada masa uji coba gratis. Untuk mendaftarkan nasabah berikutnya, silakan berlangganan BRILINK SMART AGENT. Data nasabah dan transaksi yang sudah tersimpan tetap aman.`;
+  $('subscriptionBox')?.classList.remove('hidden');
+  $('passUnlockFields')?.classList.remove('hidden');
+  $('passUnlockActions')?.classList.remove('hidden');
+  $('closeSubscriptionBtn')?.classList.remove('hidden');
+  if ($('lockTitle')) $('lockTitle').textContent = 'Batas Uji Coba Gratis Tercapai';
+  if ($('lockPassDesc')) $('lockPassDesc').textContent = 'Pilih paket berlangganan, lakukan pembayaran, lalu masukkan kode aktivasi yang diterbitkan OWNER untuk perangkat ini.';
+  const label = document.querySelector('label[for="unlockPassInput"]');
+  if (label) label.textContent = 'Kode Aktivasi (khusus perangkat ini)';
+  if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = 'Aktivasi Langganan';
+  if ($('unlockPassInput')) { $('unlockPassInput').value = ''; $('unlockPassInput').type = 'text'; $('unlockPassInput').placeholder = 'Masukkan kode aktivasi dari OWNER'; }
+  $('toggleRecoveryBtn')?.classList.add('hidden');
+  if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
+}
 
 function getTrialTransactionCount() {
   try { return Math.max(0, Math.floor(Number(localStorage.getItem(TRIAL_TX_STORAGE_KEY)) || 0)); }
@@ -1272,7 +1308,16 @@ async function save(options = {}) {
     }
     const allCards = await all('cards');
     const isEditing = (cardFormMode === 'edit' && Boolean(currentCardId) && allCards.some(c => c.id === currentCardId));
-    // Pendaftaran nasabah tetap tersedia; batas gratis diterapkan pada transaksi, bukan jumlah nasabah.
+    const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
+    const hasLicense = hasUsableBuyerLicense();
+    if (!isEditing && !adminAccess && !hasLicense) {
+      const registeredCount = getTrialCustomerCount(allCards);
+      if (registeredCount >= TRIAL_CUSTOMER_LIMIT) {
+        showTrialCustomerLimitNotice();
+        showToast(`Batas ${TRIAL_CUSTOMER_LIMIT} nasabah gratis telah tercapai. Silakan berlangganan untuk menambahkan nasabah baru.`, 'warn', 6000);
+        return;
+      }
+    }
     const id = isEditing ? currentCardId : genId('card');
     const old = isEditing ? (await getOne('cards', id)) : null;
     const maxCount = Number(v.count || 30);
@@ -1280,6 +1325,9 @@ async function save(options = {}) {
     const mergedMarks = isEditing ? [...new Set([...oldMarks, ...checkedMarks])].filter(n => n >= 1 && n <= maxCount).sort((a, b) => a - b) : [];
     const item = { ...v, id, checkedMarks: mergedMarks, completedCycles: Number(old?.completedCycles) || 0, isSample: false, updatedAt: Date.now() };
     await put('cards', item);
+    if (!isEditing && !adminAccess && !hasLicense) {
+      setTrialCustomerCount(getTrialCustomerCount(allCards) + 1);
+    }
     const savedName = v.customer;
     resetFormForNextNewCustomer(true);
     await refresh();
