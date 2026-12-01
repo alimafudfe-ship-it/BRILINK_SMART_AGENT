@@ -252,7 +252,7 @@ function registerOwnerDevice(source = 'owner-key') {
       enabled: true,
       enrolledAt: Date.now(),
       source,
-      version: '0.7.7'
+      version: '0.7.8'
     }));
     localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
   } catch (e) {
@@ -476,7 +476,10 @@ async function handleGenerateBuyerCode() {
     showToast('Fitur generator hanya tersedia pada perangkat OWNER yang sudah didaftarkan.', 'error', 4500);
     return;
   }
-  const rawDev = ($('sellerBuyerDeviceInput')?.value || '').trim().toUpperCase();
+  const pastedBuyerText = ($('sellerBuyerDeviceInput')?.value || '').trim().toUpperCase();
+  // OWNER boleh menempel ID saja atau seluruh teks/pesan WhatsApp dari pembeli.
+  const extractedId = pastedBuyerText.match(/BRK-[A-Z0-9]{8}/);
+  const rawDev = extractedId ? extractedId[0] : pastedBuyerText;
   if (!/^BRK-[A-Z0-9]{8}$/.test(rawDev)) {
     showToast('Format ID perangkat pembeli tidak valid. Minta ID yang tampil pada aplikasi pembeli (contoh: BRK-A1B2C3D4).', 'warn', 4500);
     return;
