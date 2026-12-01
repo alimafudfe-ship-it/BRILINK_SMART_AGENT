@@ -1160,16 +1160,28 @@ async function selectActiveCustomerById(id, switchToTx = false, mode = 'edit') {
   if (!id) return;
   const c = await getOne('cards', id);
   if (!c) return;
-  fill(c, mode);
   if (switchToTx) {
-    // Pilih nasabah untuk transaksi tanpa membuka/mengarahkan pengguna ke form edit data.
-    setCardFormExpanded(false);
+    // Pilih nasabah untuk transaksi tanpa mengisi ulang form identitas.
+    // Form tetap terbuka; setelah pendaftaran, kolom nama/HP tetap kosong untuk nasabah berikutnya.
+    currentCardId = c.id;
+    cardFormMode = 'new';
+    const maxCount = Number(c.count || 30);
+    checkedMarks = Array.isArray(c.checkedMarks)
+      ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
+      : [];
+    setCardFormExpanded(true);
+    updateCardFormModeUi();
+    render();
+    updateChecklistStatus();
+    updateActiveCustomerBadge();
+    await renderCustomerHistory();
     setRightTab('transactions');
     if ($('txCustomer')) $('txCustomer').value = id;
     await updateSuggestedRates();
     $('txType')?.focus();
-  } else if (mode === 'edit') {
-    setCardFormExpanded(true);
+  } else {
+    fill(c, mode);
+    if (mode === 'edit') setCardFormExpanded(true);
   }
 }
 
