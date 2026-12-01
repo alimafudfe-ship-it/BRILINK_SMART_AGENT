@@ -1738,25 +1738,15 @@ async function sendReceiptViaWa() {
   }
   const ctx = lastReceiptContext;
   const asset = await generateReceiptAsset(ctx);
-  triggerBlobDownload(asset.blob, asset.fileName);
-
-  const caption = [
-    `*BUKTI CATATAN TRANSAKSI (${asset.label})*`,
-    `Toko: *${ctx.storeName}*`,
-    `Kode: *${ctx.trxCode || ctx.item.trxCode || '-'}*`,
-    `Nasabah: *${ctx.item.customerName || '-'}*`,
-    `Jenis: ${ctx.item.type}`,
-    `Total Biaya: *${money((Number(ctx.item.amount) || 0) + (Number(ctx.item.adminFee) || 0) + (Number(ctx.item.commission) || 0))}*`,
-    `File ${asset.label}: *${asset.fileName}*`
-  ].join('\n');
-
   const phoneWa = normalizeWaPhone(ctx.phone);
+
+  // Bagikan file struk saja: tanpa caption/pesan teks tambahan.
   try {
     if (typeof File !== 'undefined' && navigator.share) {
       const fileObj = new File([asset.blob], asset.fileName, { type: asset.mime });
       if (!navigator.canShare || navigator.canShare({ files: [fileObj] })) {
-        await navigator.share({ title: asset.fileName, text: caption, files: [fileObj] });
-        showToast(`File ${asset.label} "${asset.fileName}" diunduh & dibagikan ke WhatsApp.`, 'success', 4500);
+        await navigator.share({ files: [fileObj] });
+        showToast(`Struk ${asset.label} berhasil dibagikan tanpa pesan tambahan.`, 'success', 4500);
         return;
       }
     }
@@ -1764,12 +1754,16 @@ async function sendReceiptViaWa() {
     if (err && err.name === 'AbortError') return;
   }
 
-  const url = openWaForText(phoneWa, caption);
-  window.open(url, '_blank', 'noopener,noreferrer');
+  // Fallback: simpan gambar lalu buka WhatsApp kosong agar pengguna melampirkan gambar.
+  triggerBlobDownload(asset.blob, asset.fileName);
+  const waUrl = phoneWa
+    ? `https://wa.me/${phoneWa}`
+    : 'https://api.whatsapp.com/send';
+  window.open(waUrl, '_blank', 'noopener,noreferrer');
   if (!phoneWa) {
-    showToast(`File ${asset.label} "${asset.fileName}" terunduh — pilih kontak nasabah di WhatsApp lalu lampirkan file tersebut.`, 'info', 5500);
+    showToast(`Struk ${asset.label} diunduh. Pilih kontak di WhatsApp lalu lampirkan gambar tersebut; tidak ada teks tambahan.`, 'info', 6000);
   } else {
-    showToast(`File ${asset.label} "${asset.fileName}" terunduh & WhatsApp nasabah (${ctx.phone}) dibuka — lampirkan file tersebut.`, 'success', 5500);
+    showToast(`Struk ${asset.label} diunduh. WhatsApp nasabah dibuka; lampirkan gambar tersebut. Tidak ada teks tambahan.`, 'success', 6000);
   }
 }
 
