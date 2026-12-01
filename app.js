@@ -295,6 +295,7 @@ const LICENSE_PLANS = {
 const DEVICE_ID_STORAGE_KEY = 'brilink-device-id-v1';
 const LICENSE_STATE_STORAGE_KEY = 'brilink-license-binding-v1';
 const SELLER_LICENSE_SALT = 'BRILINK-ALIMAFUD-2026-1HP1KODE';
+const BUYER_FIRST_SETUP_KEY = 'brilink-buyer-first-password-setup-v079';
 
 function getOrCreateDeviceId() {
   try {
@@ -371,6 +372,47 @@ function getValidBoundLicense() {
   } catch (e) {
     return null;
   }
+}
+
+function hasUsableBuyerLicense() {
+  const lic = getValidBoundLicense();
+  return Boolean(lic && !lic.expired);
+}
+
+function needsBuyerFirstPasswordSetup() {
+  return hasUsableBuyerLicense() && !appPassEnabled && !isAdminUnlockedSession();
+}
+
+function showBuyerFirstPasswordSetup() {
+  $('buyerFirstSetupBox')?.classList.remove('hidden');
+  $('passUnlockFields')?.classList.add('hidden');
+  $('passUnlockActions')?.classList.add('hidden');
+  $('subscriptionBox')?.classList.add('hidden');
+  if ($('lockTitle')) $('lockTitle').textContent = 'Aktivasi Berhasil';
+  if ($('lockPassDesc')) $('lockPassDesc').textContent = 'Buat password pribadi untuk mengamankan aplikasi ini.';
+  if ($('buyerFirstPass')) $('buyerFirstPass').focus();
+}
+
+async function handleBuyerFirstPasswordSetup() {
+  if (!hasUsableBuyerLicense() || isAdminUnlockedSession()) {
+    showToast('Aktivasi perangkat belum valid. Masukkan kode aktivasi dari OWNER terlebih dahulu.', 'error', 4500);
+    return;
+  }
+  const p1 = ($('buyerFirstPass')?.value || '').trim();
+  const p2 = ($('buyerFirstPassConfirm')?.value || '').trim();
+  const recovery = ($('buyerFirstRecovery')?.value || '').trim();
+  if (p1.length < 6) { showToast('Password pribadi minimal 6 karakter.', 'error'); return; }
+  if (p1 !== p2) { showToast('Konfirmasi password tidak sama.', 'error'); return; }
+  if (recovery.length < 6) { showToast('Kode pemulihan minimal 6 karakter dan wajib diingat.', 'error'); return; }
+  const hash = await hashSecret(p1, 'brilink-pass');
+  const recoveryHash = await hashSecret(recovery.toLowerCase(), 'brilink-recovery');
+  savePassConfig(true, hash, recoveryHash, 0);
+  isAppUnlocked = true;
+  try { localStorage.setItem(BUYER_FIRST_SETUP_KEY, 'complete'); } catch (e) {}
+  ['buyerFirstPass','buyerFirstPassConfirm','buyerFirstRecovery'].forEach(id => { if ($(id)) $(id).value = ''; });
+  updateLockUi();
+  resetIdleTimer();
+  showToast('Password pribadi tersimpan. Selamat menggunakan BRILINK SMART AGENT.', 'success', 5000);
 }
 
 function getLicenseTimeState() {
@@ -570,7 +612,9 @@ function updateLockUi() {
   }
   // Lisensi kedaluwarsa tidak mengunci aplikasi: hanya fungsi tambah nasabah yang dibatasi.
   trialLimitLocked = false;
-  const shouldLock = appPassEnabled && !isAppUnlocked;
+  const buyerHasLicense = Boolean(boundLic && !licenseExpired);
+  const firstSetupNeeded = buyerHasLicense && !appPassEnabled && !adminAccess;
+  const shouldLock = !adminAccess && (!buyerHasLicense || firstSetupNeeded || (appPassEnabled && !isAppUnlocked));
   const saveBtn = $('saveBtn');
   const isEditingCard = cardFormMode === 'edit' && Boolean(currentCardId);
   if (saveBtn) {
@@ -593,17 +637,26 @@ function updateLockUi() {
 
   if (shouldLock) {
     if (trialBanner) trialBanner.classList.add('hidden');
-    // Paket langganan tetap ditampilkan pada layar kunci agar pengguna
-    // dapat melihat paket, ID perangkat, cara pembayaran, dan memasukkan kode aktivasi.
-    // Password aplikasi tetap diminta untuk membuka aplikasi; kode aktivasi tetap
-    // diproses oleh handleUnlockSubmit sesuai mekanisme lisensi yang ada.
-    if (subBox) subBox.classList.remove('hidden');
-    if ($('closeSubscriptionBtn')) $('closeSubscriptionBtn').classList.add('hidden');
-    if (passTitle) passTitle.textContent = 'Kunci Aplikasi / Aktivasi Langganan';
-    if (passDesc) passDesc.innerHTML = 'Masukkan password untuk membuka <strong>BRILink Smart Agent</strong>, atau gunakan kode aktivasi jika Anda berlangganan.';
-    if ($('unlockPassInput')) { $('unlockPassInput').value = ''; setTimeout(() => $('unlockPassInput')?.focus(), 60); }
-    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
-    if ($('recoveryResetBox')) $('recoveryResetBox').classList.add('hidden');
+    if (firstSetupNeeded) {
+      showBuyerFirstPasswordSetup();
+    } else {
+      if (subBox) subBox.classList.toggle('hidden', buyerHasLicense);
+      $('buyerFirstSetupBox')?.classList.add('hidden');
+      $('passUnlockFields')?.classList.remove('hidden');
+      $('passUnlockActions')?.classList.remove('hidden');
+      if ($('closeSubscriptionBtn')) $('closeSubscriptionBtn').classList.add('hidden');
+      if (passTitle) passTitle.textContent = buyerHasLicense ? 'Masukkan Password Pribadi' : 'Aktivasi BRILINK SMART AGENT';
+      if (passDesc) passDesc.innerHTML = buyerHasLicense
+        ? 'Masukkan password pribadi yang Anda buat saat aktivasi.'
+        : 'Aplikasi hanya dapat digunakan setelah kode aktivasi dari OWNER diverifikasi.';
+      if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = buyerHasLicense ? 'Buka Aplikasi' : 'Verifikasi Kode Aktivasi';
+      const unlockLabel = document.querySelector('label[for="unlockPassInput"]');
+      if (unlockLabel) unlockLabel.textContent = buyerHasLicense ? 'Password Pribadi' : 'Kode Aktivasi (khusus perangkat ini)';
+      if ($('toggleRecoveryBtn')) $('toggleRecoveryBtn').classList.toggle('hidden', !buyerHasLicense || !appPassEnabled);
+      if ($('unlockPassInput')) { $('unlockPassInput').value = ''; $('unlockPassInput').type = buyerHasLicense ? 'password' : 'text'; setTimeout(() => $('unlockPassInput')?.focus(), 60); }
+      if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
+      if ($('recoveryResetBox')) $('recoveryResetBox').classList.add('hidden');
+    }
   }
 }
 
@@ -647,7 +700,8 @@ async function handleUnlockSubmit(e) {
     if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `Masukkan password terlebih dahulu (hubungi ${ACTIVATION_WA} jika belum memiliki password).`;
     return;
   }
-  if (appPassEnabled && appPassHash) {
+  const currentLicense = getValidBoundLicense();
+  if (currentLicense && !currentLicense.expired && appPassEnabled && appPassHash) {
     const h = await hashSecret(entered, 'brilink-pass');
     if (h === appPassHash) {
       isAppUnlocked = true;
@@ -664,6 +718,11 @@ async function handleUnlockSubmit(e) {
     activateAdminMode(`Perangkat ${curDev} berhasil didaftarkan sebagai OWNER. Generator kode aktivasi siap digunakan.`);
     return;
   }
+  if (currentLicense && !currentLicense.expired && appPassEnabled) {
+    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Password pribadi salah. Kode aktivasi tidak digunakan untuk login.';
+    if ($('unlockPassInput')) $('unlockPassInput').select();
+    return;
+  }
   if (/^BRK-[A-Z0-9]{6,10}$/.test(upperEntered)) {
     if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `"${upperEntered}" adalah ID Perangkat, bukan Kode Aktivasi. Kirim ID Perangkat ke WA ${ACTIVATION_WA}, lalu masukkan Kode Aktivasi (format BRK30-XXXX-XXXX atau BRK365-XXXX-XXXX) yang diberikan admin.`;
     if ($('unlockPassInput')) $('unlockPassInput').select();
@@ -674,34 +733,28 @@ async function handleUnlockSubmit(e) {
     const expectedCode = await computeDeviceActivationCode(curDev, planKey);
     if (upperEntered === expectedCode) {
       saveBoundLicense(curDev, planKey, upperEntered);
-      isAppUnlocked = !appPassEnabled;
+      // Saat pembelian/aktivasi pertama, password lama yang bersifat opsional
+      // tidak boleh menggantikan proses pembuatan password pribadi pembeli.
+      if (!currentLicense && appPassEnabled) savePassConfig(false, '', '', 0);
+      isAppUnlocked = false;
       persistTrialLock(false, '');
       updateLockUi();
-      if (appPassEnabled) {
-        if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Langganan berhasil diaktifkan. Sekarang masukkan password aplikasi Anda.';
-        if ($('unlockPassInput')) $('unlockPassInput').value = '';
-        showToast('Langganan aktif. Masukkan password aplikasi untuk melanjutkan.', 'success', 4500);
-      } else {
-        resetIdleTimer();
-        showToast(`Aktivasi 1 HP berhasil (${LICENSE_PLANS[planKey].label} · ${LICENSE_PLANS[planKey].days} hari)!`, 'success', 4500);
-      }
+      if (!appPassEnabled) showBuyerFirstPasswordSetup();
+      else if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Lisensi aktif. Masukkan password pribadi Anda.';
+      showToast(`Kode aktivasi valid (${LICENSE_PLANS[planKey].label}). Sekarang buat/masukkan password pribadi.`, 'success', 5000);
       return;
     } else {
       const otherKey = planKey === 'yearly' ? 'monthly' : 'yearly';
       const otherCode = await computeDeviceActivationCode(curDev, otherKey);
       if (upperEntered === otherCode) {
         saveBoundLicense(curDev, otherKey, upperEntered);
-        isAppUnlocked = !appPassEnabled;
+        if (!currentLicense && appPassEnabled) savePassConfig(false, '', '', 0);
+        isAppUnlocked = false;
         persistTrialLock(false, '');
         updateLockUi();
-        if (appPassEnabled) {
-          if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Langganan berhasil diaktifkan. Sekarang masukkan password aplikasi Anda.';
-          if ($('unlockPassInput')) $('unlockPassInput').value = '';
-          showToast('Langganan aktif. Masukkan password aplikasi untuk melanjutkan.', 'success', 4500);
-        } else {
-          resetIdleTimer();
-          showToast(`Aktivasi 1 HP berhasil (${LICENSE_PLANS[otherKey].label})!`, 'success', 4500);
-        }
+        if (!appPassEnabled) showBuyerFirstPasswordSetup();
+        else if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Lisensi aktif. Masukkan password pribadi Anda.';
+        showToast(`Kode aktivasi valid (${LICENSE_PLANS[otherKey].label}). Sekarang buat/masukkan password pribadi.`, 'success', 5000);
         return;
       }
       if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `Kode aktivasi tidak sesuai untuk ID HP ini (${curDev}). Pastikan kode dibuat khusus untuk ID HP ini.`;
@@ -709,7 +762,7 @@ async function handleUnlockSubmit(e) {
       return;
     }
   }
-  if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `Password salah atau belum sesuai. Hubungi ${ACTIVATION_WA} untuk mendapatkan password.`;
+  if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `Password pribadi salah atau belum sesuai. Gunakan kode pemulihan atau hubungi ${ACTIVATION_WA}.`;
   if ($('unlockPassInput')) $('unlockPassInput').select();
 }
 
@@ -2700,6 +2753,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#exportExcelBtn')) { exportExcelCsv(); return; }
   if (target.closest('#saveTeamWaBtn')) { saveTeamContacts(); return; }
   if (target.closest('#savePassBtn')) { handleSetOrChangePass(); return; }
+  if (target.closest('#saveBuyerFirstPasswordBtn')) { handleBuyerFirstPasswordSetup(); return; }
   if (target.closest('#removePassBtn')) { handleRemovePass(); return; }
   if (target.closest('#lockAppNowBtn')) { handleLockAppNow(); return; }
   if (target.closest('#unlockSubmitBtn')) { handleUnlockSubmit(e); return; }
