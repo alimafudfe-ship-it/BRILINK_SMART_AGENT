@@ -252,7 +252,7 @@ function registerOwnerDevice(source = 'owner-key') {
       enabled: true,
       enrolledAt: Date.now(),
       source,
-      version: '0.7.6'
+      version: '0.7.7'
     }));
     localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
   } catch (e) {
@@ -434,25 +434,17 @@ async function copyBuyerDeviceId() {
 }
 
 function sendPaymentProofToAdminWa() {
-  const plan = getSelectedLicensePlan();
   const devId = getOrCreateDeviceId();
-  const storeName = ($('storeName')?.value || '').trim() || '-';
-  const agentName = ($('agent')?.value || '').trim() || '-';
-  const agentNo = ($('agentNo')?.value || '').trim() || '-';
   const msg = [
-    '*KONFIRMASI AKTIVASI LISENSI (1 HP = 1 KODE) — BRILINK SMART AGENT*',
+    '*ID PERANGKAT PEMBELI — BRILINK SMART AGENT*',
     '',
-    `ID HP / Perangkat: *${devId}*`,
-    `Pilihan Paket: *${plan.label} (${plan.priceText})*`,
-    `Transfer ke: *BRI 091901036207538 a.n. Ali Mafud*`,
-    `Nama Toko: *${storeName}*`,
-    `Nama Agen: *${agentName}*${agentNo !== '-' ? ` (${agentNo})` : ''}`,
+    `ID Perangkat: *${devId}*`,
     '',
-    'Berikut saya lampirkan bukti transfer. Mohon kirimkan *Kode Aktivasi* khusus untuk ID HP tersebut. Terima kasih.'
+    'Mohon buatkan kode aktivasi untuk ID perangkat tersebut. Paket bulanan/tahunan akan ditentukan oleh OWNER setelah konfirmasi pembayaran.'
   ].join('\n');
   const url = `https://wa.me/6285697834766?text=${encodeURIComponent(msg)}`;
   window.open(url, '_blank', 'noopener,noreferrer');
-  showToast(`Membuka WhatsApp 085697834766 dengan ID HP ${devId} — lampirkan bukti transfer Anda.`, 'info', 5000);
+  showToast(`Membuka WhatsApp 085697834766 untuk mengirim ID perangkat ${devId}.`, 'info', 5000);
 }
 
 function copyBuyerActivationReply() {
