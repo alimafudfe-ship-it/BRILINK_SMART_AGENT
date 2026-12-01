@@ -3,7 +3,7 @@ const localToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-// Kapasitas nasabah tidak dibatasi; saat lisensi berakhir hanya penambahan nasabah baru yang dihentikan.
+// Uji coba memberi 10 transaksi gratis per perangkat; setelah itu transaksi memerlukan lisensi aktif.
 const ACTIVATION_WA = '085697834766';
 const DB_NAME = 'brilink-smart-agent-v044';
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
@@ -317,6 +317,27 @@ const LICENSE_STATE_STORAGE_KEY = 'brilink-license-binding-v1';
 const SELLER_LICENSE_SALT = 'BRILINK-ALIMAFUD-2026-1HP1KODE';
 const BUYER_FIRST_SETUP_KEY = 'brilink-buyer-first-password-setup-v079';
 const APP_SESSION_STORAGE_KEY = 'brilink-app-session-v081';
+const TRIAL_TX_STORAGE_KEY = 'brilink-trial-transactions-v085';
+const TRIAL_TX_LIMIT = 10;
+
+function getTrialTransactionCount() {
+  try { return Math.max(0, Math.floor(Number(localStorage.getItem(TRIAL_TX_STORAGE_KEY)) || 0)); }
+  catch (e) { return 0; }
+}
+
+function setTrialTransactionCount(count) {
+  const safeCount = Math.max(0, Math.floor(Number(count) || 0));
+  try { localStorage.setItem(TRIAL_TX_STORAGE_KEY, String(safeCount)); } catch (e) {}
+  return safeCount;
+}
+
+function canUseTransactionFeature() {
+  if (isAdminUnlockedSession() || isDesktopAdminDevice()) return true;
+  const license = getValidBoundLicense();
+  if (license && !license.expired) return true;
+  if (license && license.expired) return false;
+  return getTrialTransactionCount() < TRIAL_TX_LIMIT;
+}
 
 function getOrCreateDeviceId() {
   try {
@@ -465,7 +486,7 @@ function updateSubscriptionNotice() {
     return;
   }
   if (state.expired) {
-    notice.textContent = 'Masa langganan telah habis. Data, transaksi, dan laporan tetap dapat dilihat. Penambahan nasabah baru dinonaktifkan sampai langganan diperpanjang.';
+    notice.textContent = 'Masa langganan telah berakhir. Pencatatan transaksi baru memerlukan perpanjangan paket. Data nasabah, riwayat transaksi, dan laporan Anda tetap tersimpan.';
     notice.classList.remove('hidden');
     return;
   }
@@ -633,29 +654,34 @@ function updateLockUi() {
   const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
   const keygen = document.querySelector('.seller-keygen-box');
   if (keygen) keygen.classList.toggle('hidden', !adminAccess);
-  // Hanya sesi OWNER yang melewati kunci password. Lisensi pelanggan
-  // tidak pernah membuka password aplikasi secara otomatis.
   if (adminAccess) {
     trialLimitLocked = false;
     isAppUnlocked = true;
   }
-  // Lisensi kedaluwarsa tidak mengunci aplikasi: hanya fungsi tambah nasabah yang dibatasi.
-  trialLimitLocked = false;
+
   const buyerHasLicense = Boolean(boundLic && !licenseExpired);
+  const trialCount = getTrialTransactionCount();
+  const trialExhausted = !adminAccess && !buyerHasLicense && !licenseExpired && trialCount >= TRIAL_TX_LIMIT;
+  const subscriptionRequired = !adminAccess && (licenseExpired || trialExhausted);
   const firstSetupNeeded = buyerHasLicense && !appPassEnabled && !adminAccess;
-  const shouldLock = !adminAccess && (!buyerHasLicense || firstSetupNeeded || (appPassEnabled && !isAppUnlocked));
+  const passwordLocked = appPassEnabled && !isAppUnlocked;
+  const shouldLock = !adminAccess && (subscriptionRequired || firstSetupNeeded || passwordLocked);
+
+  // Nasabah tetap dapat didaftarkan selama masa uji coba maupun setelahnya.
+  // Batas 10 transaksi hanya membatasi penyimpanan transaksi berikutnya.
   const saveAndTxBtn = $('saveAndTxBtn');
-  const isEditingCard = cardFormMode === 'edit' && Boolean(currentCardId);
   if (saveAndTxBtn) {
-    const hasActiveLicense = Boolean(boundLic && !licenseExpired);
-    const blocked = Boolean(!adminAccess && !isEditingCard && !hasActiveLicense);
-    [saveAndTxBtn].forEach(btn => {
-      btn.disabled = blocked;
-      btn.title = blocked
-        ? (licenseExpired ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : 'Aktifkan paket langganan untuk menambah nasabah baru.')
-        : '';
-    });
+    saveAndTxBtn.disabled = false;
+    saveAndTxBtn.title = '';
   }
+
+  const txSaveBtn = $('txSave');
+  if (txSaveBtn) {
+    txSaveBtn.title = canUseTransactionFeature()
+      ? ''
+      : 'Batas 10 transaksi gratis telah digunakan. Silakan berlangganan untuk melanjutkan.';
+  }
+
   syncPlanCardHighlight();
   updateSubscriptionNotice();
   const ov = $('lockOverlay');
@@ -666,32 +692,58 @@ function updateLockUi() {
   const subBox = $('subscriptionBox');
   const passTitle = $('lockTitle');
   const passDesc = $('lockPassDesc');
+  const unlockLabel = document.querySelector('label[for="unlockPassInput"]');
 
   if (shouldLock) {
-    if (trialBanner) trialBanner.classList.add('hidden');
-    if (firstSetupNeeded) {
-      showBuyerFirstPasswordSetup();
-    } else {
-      if (subBox) subBox.classList.toggle('hidden', buyerHasLicense);
-      $('buyerFirstSetupBox')?.classList.add('hidden');
-      $('passUnlockFields')?.classList.remove('hidden');
-      $('passUnlockActions')?.classList.remove('hidden');
+    $('buyerFirstSetupBox')?.classList.add('hidden');
+    $('recoveryResetBox')?.classList.add('hidden');
+    if (subscriptionRequired) {
+      if (trialBanner) {
+        trialBanner.classList.remove('hidden');
+        const msg = $('trialLimitMsg');
+        if (msg) msg.textContent = licenseExpired
+          ? 'Masa langganan BRILINK SMART AGENT telah berakhir. Silakan lakukan perpanjangan untuk melanjutkan transaksi. Data nasabah dan riwayat transaksi tetap tersimpan.'
+          : `Anda telah menggunakan ${TRIAL_TX_LIMIT} transaksi gratis. Untuk melanjutkan transaksi, silakan pilih paket berlangganan dan hubungi OWNER.`;
+      }
+      if (subBox) subBox.classList.remove('hidden');
+      if ($('passUnlockFields')) $('passUnlockFields').classList.remove('hidden');
+      if ($('passUnlockActions')) $('passUnlockActions').classList.remove('hidden');
       if ($('closeSubscriptionBtn')) $('closeSubscriptionBtn').classList.add('hidden');
-      if (passTitle) passTitle.textContent = buyerHasLicense ? 'Masukkan Password Pribadi' : 'Aktivasi BRILINK SMART AGENT';
-      if (passDesc) passDesc.innerHTML = buyerHasLicense
-        ? 'Masukkan password pribadi yang Anda buat saat aktivasi.'
-        : 'Aplikasi hanya dapat digunakan setelah kode aktivasi dari OWNER diverifikasi.';
-      if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = buyerHasLicense ? 'Buka Aplikasi' : 'Verifikasi Kode Aktivasi';
-      const unlockLabel = document.querySelector('label[for="unlockPassInput"]');
-      if (unlockLabel) unlockLabel.textContent = buyerHasLicense ? 'Password Pribadi' : 'Kode Aktivasi (khusus perangkat ini)';
-      if ($('toggleRecoveryBtn')) $('toggleRecoveryBtn').classList.toggle('hidden', !buyerHasLicense || !appPassEnabled);
-      if ($('unlockPassInput')) { $('unlockPassInput').value = ''; $('unlockPassInput').type = buyerHasLicense ? 'password' : 'text'; setTimeout(() => $('unlockPassInput')?.focus(), 60); }
-      if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
-      if ($('recoveryResetBox')) $('recoveryResetBox').classList.add('hidden');
+      if (passTitle) passTitle.textContent = licenseExpired ? 'Masa Langganan Telah Berakhir' : 'Masa Uji Coba Gratis Telah Berakhir';
+      if (passDesc) passDesc.textContent = 'Silakan pilih paket, lakukan pembayaran, lalu masukkan kode aktivasi yang diterbitkan OWNER untuk perangkat ini.';
+      if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = 'Aktivasi / Perpanjangan';
+      if (unlockLabel) unlockLabel.textContent = 'Kode Aktivasi (khusus perangkat ini)';
+      if ($('unlockPassInput')) {
+        $('unlockPassInput').value = '';
+        $('unlockPassInput').type = 'text';
+        $('unlockPassInput').placeholder = 'Masukkan kode aktivasi dari OWNER';
+      }
+      if ($('toggleRecoveryBtn')) $('toggleRecoveryBtn').classList.add('hidden');
+    } else if (firstSetupNeeded) {
+      if (trialBanner) trialBanner.classList.add('hidden');
+      showBuyerFirstPasswordSetup();
+    } else if (passwordLocked) {
+      if (trialBanner) trialBanner.classList.add('hidden');
+      if (subBox) subBox.classList.add('hidden');
+      if ($('passUnlockFields')) $('passUnlockFields').classList.remove('hidden');
+      if ($('passUnlockActions')) $('passUnlockActions').classList.remove('hidden');
+      if ($('closeSubscriptionBtn')) $('closeSubscriptionBtn').classList.add('hidden');
+      if (passTitle) passTitle.textContent = 'Aplikasi Terkunci';
+      if (passDesc) passDesc.textContent = 'Masukkan password pribadi untuk melanjutkan penggunaan aplikasi.';
+      if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = 'Buka Aplikasi';
+      if (unlockLabel) unlockLabel.textContent = 'Password Pribadi';
+      if ($('unlockPassInput')) {
+        $('unlockPassInput').value = '';
+        $('unlockPassInput').type = 'password';
+        $('unlockPassInput').placeholder = 'Masukkan password pribadi';
+      }
+      if ($('toggleRecoveryBtn')) $('toggleRecoveryBtn').classList.toggle('hidden', !appRecoveryHash);
     }
+    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
+  } else {
+    if (trialBanner) trialBanner.classList.add('hidden');
   }
 }
-
 async function handleSetOrChangePass() {
   const p1 = ($('newPassInput')?.value || '').trim();
   const p2 = ($('confirmPassInput')?.value || '').trim();
@@ -733,7 +785,7 @@ async function handleUnlockSubmit(e) {
     return;
   }
   const currentLicense = getValidBoundLicense();
-  if (currentLicense && !currentLicense.expired && appPassEnabled && appPassHash) {
+  if (appPassEnabled && appPassHash) {
     const h = await hashSecret(entered, 'brilink-pass');
     if (h === appPassHash) {
       persistAppSession(true);
@@ -750,7 +802,7 @@ async function handleUnlockSubmit(e) {
     activateAdminMode(`Perangkat ${curDev} berhasil didaftarkan sebagai OWNER. Generator kode aktivasi siap digunakan.`);
     return;
   }
-  if (currentLicense && !currentLicense.expired && appPassEnabled) {
+  if (appPassEnabled && !trialLimitLocked && currentLicense && !currentLicense.expired) {
     if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = 'Password pribadi salah. Kode aktivasi tidak digunakan untuk login.';
     if ($('unlockPassInput')) $('unlockPassInput').select();
     return;
@@ -1220,18 +1272,7 @@ async function save(options = {}) {
     }
     const allCards = await all('cards');
     const isEditing = (cardFormMode === 'edit' && Boolean(currentCardId) && allCards.some(c => c.id === currentCardId));
-    const licenseState = getLicenseTimeState();
-    const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
-    if (!isEditing && !adminAccess && (!licenseState.license || licenseState.expired)) {
-      updateLockUi();
-      showToast(
-        licenseState.expired
-          ? 'Langganan telah habis. Data lama tetap dapat dilihat dan diedit, tetapi nasabah baru hanya dapat ditambahkan setelah perpanjangan.'
-          : 'Aktivasi langganan diperlukan sebelum menambahkan nasabah baru. Data yang sudah ada tetap dapat dilihat dan diedit.',
-        'warn', 6500
-      );
-      return;
-    }
+    // Pendaftaran nasabah tetap tersedia; batas gratis diterapkan pada transaksi, bukan jumlah nasabah.
     const id = isEditing ? currentCardId : genId('card');
     const old = isEditing ? (await getOne('cards', id)) : null;
     const maxCount = Number(v.count || 30);
@@ -1790,6 +1831,11 @@ function printReceipt(thermal = false) {
 
 async function addTransaction() {
   if (isSavingTx) return;
+  if (!canUseTransactionFeature()) {
+    updateLockUi();
+    showToast('Batas 10 transaksi gratis telah digunakan. Silakan berlangganan untuk melanjutkan transaksi.', 'warn', 6000);
+    return;
+  }
   isSavingTx = true;
   const btn = $('txSave');
   if (btn) btn.disabled = true;
@@ -1820,6 +1866,9 @@ async function addTransaction() {
     const trxCode = `TRX-${date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, createdAt: Date.now() };
     await put('transactions', item);
+    if (!isAdminUnlockedSession() && !isDesktopAdminDevice() && !hasUsableBuyerLicense()) {
+      setTrialTransactionCount(getTrialTransactionCount() + 1);
+    }
     const markResult = await autoAdvanceCustomerMark(customerId);
     showReceiptPreview(buildReceiptHtml(item, card, markResult));
     if ($('txAmount')) $('txAmount').value = '';
@@ -1830,6 +1879,7 @@ async function addTransaction() {
     await renderTransactions();
     await renderCustomerHistory();
     await renderReport();
+    updateLockUi();
     if (markResult && markResult.addedMark) {
       const claimMsg = markResult.total >= markResult.max ? ` · 🎁 Target tercapai ${markResult.total}/${markResult.max}!` : '';
       showToast(`Transaksi tersimpan! Kotak #${markResult.addedMark} terisi (${markResult.total}/${markResult.max})${claimMsg}`, 'success', 4800);
@@ -3006,6 +3056,7 @@ async function bootApp() {
       await fillCustomerOptions(remainingCards[0].id);
     }
     await refresh();
+    updateLockUi();
   } catch (err) {
     console.error('Boot error:', err);
     showToast('Terjadi kendala saat memuat data: ' + (err?.message || err), 'error', 5000);
