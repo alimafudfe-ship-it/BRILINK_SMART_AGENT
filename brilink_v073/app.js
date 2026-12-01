@@ -215,22 +215,27 @@ const ADMIN_MASTER_KEY = 'ADMIN-ALIMAFUD-2026';
 const ADMIN_SESSION_STORAGE_KEY = 'brilink-admin-unlocked-v1';
 const OWNER_DEVICE_STORAGE_KEY = 'brilink-owner-device-v1';
 
+function getRegisteredOwnerDevice() {
+  try {
+    const raw = localStorage.getItem(OWNER_DEVICE_STORAGE_KEY);
+    if (!raw) return null;
+    const ownerData = JSON.parse(raw);
+    if (!ownerData || ownerData.enabled !== true || !/^BRK-[A-Z0-9]{8}$/.test(String(ownerData.deviceId || ''))) return null;
+    return ownerData;
+  } catch (e) {
+    return null;
+  }
+}
+
 function isAdminUnlockedSession() {
   try {
     const currentDeviceId = getOrCreateDeviceId();
-    const savedOwner = localStorage.getItem(OWNER_DEVICE_STORAGE_KEY);
-    if (savedOwner) {
-      const ownerData = JSON.parse(savedOwner);
-      return Boolean(ownerData && ownerData.deviceId === currentDeviceId && ownerData.enabled === true);
-    }
-    // Migrasi status admin versi sebelumnya agar pemilik tidak perlu memasukkan kunci lagi.
+    const ownerData = getRegisteredOwnerDevice();
+    if (ownerData) return ownerData.deviceId === currentDeviceId;
+
+    // Migrasi hanya untuk perangkat yang sebelumnya sudah membuka Mode Pemilik.
     if (localStorage.getItem(ADMIN_SESSION_STORAGE_KEY) === '1') {
-      localStorage.setItem(OWNER_DEVICE_STORAGE_KEY, JSON.stringify({
-        deviceId: currentDeviceId,
-        enabled: true,
-        enrolledAt: Date.now(),
-        source: 'migration-v0.7.4'
-      }));
+      registerOwnerDevice('migration-v0.7.5');
       return true;
     }
     return false;
@@ -239,26 +244,37 @@ function isAdminUnlockedSession() {
   }
 }
 
-function setAdminUnlockedSession(active = true) {
+function registerOwnerDevice(source = 'owner-key') {
+  const deviceId = getOrCreateDeviceId();
   try {
-    if (active) {
-      localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
-      localStorage.setItem(OWNER_DEVICE_STORAGE_KEY, JSON.stringify({
-        deviceId: getOrCreateDeviceId(),
-        enabled: true,
-        enrolledAt: Date.now(),
-        source: 'owner-key'
-      }));
-    } else {
-      localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
-      localStorage.removeItem(OWNER_DEVICE_STORAGE_KEY);
-    }
-  } catch (e) {}
+    localStorage.setItem(OWNER_DEVICE_STORAGE_KEY, JSON.stringify({
+      deviceId,
+      enabled: true,
+      enrolledAt: Date.now(),
+      source,
+      version: '0.7.6'
+    }));
+    localStorage.setItem(ADMIN_SESSION_STORAGE_KEY, '1');
+  } catch (e) {
+    showToast('Gagal menyimpan pendaftaran OWNER. Periksa izin penyimpanan browser.', 'error', 5000);
+    return false;
+  }
+  return true;
+}
+
+function setAdminUnlockedSession(active = true) {
   if (active) {
+    if (!registerOwnerDevice('owner-key')) return;
     isAppUnlocked = true;
     persistTrialLock(false, '');
     updateLockUi();
     resetIdleTimer();
+  } else {
+    try {
+      localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+      localStorage.removeItem(OWNER_DEVICE_STORAGE_KEY);
+    } catch (e) {}
+    updateLockUi();
   }
 }
 
@@ -284,7 +300,7 @@ function getOrCreateDeviceId() {
   try {
     let devId = localStorage.getItem(DEVICE_ID_STORAGE_KEY);
     if (devId && /^BRK-[A-Z0-9]{8}$/.test(devId)) return devId;
-    const rand = Array.from(window.crypto ? window.crypto.getRandomValues(new Uint8Array(4)) : [0x1a, 0x2b, 0x3c, 0x4d])
+    const rand = Array.from(window.crypto && window.crypto.getRandomValues ? window.crypto.getRandomValues(new Uint8Array(4)) : Array.from({ length: 4 }, () => Math.floor(Math.random() * 256)))
       .map(b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
     devId = `BRK-${rand}`;
     localStorage.setItem(DEVICE_ID_STORAGE_KEY, devId);
@@ -440,6 +456,10 @@ function sendPaymentProofToAdminWa() {
 }
 
 function copyBuyerActivationReply() {
+  if (!isAdminUnlockedSession()) {
+    showToast('Hanya OWNER yang dapat menyalin pesan kode aktivasi.', 'error', 4000);
+    return;
+  }
   const el = $('generatedCodeText');
   const code = (el?.textContent || '').trim();
   if (!code || code === '—') {
@@ -460,7 +480,15 @@ function copyBuyerActivationReply() {
 }
 
 async function handleGenerateBuyerCode() {
+  if (!isAdminUnlockedSession()) {
+    showToast('Fitur generator hanya tersedia pada perangkat OWNER yang sudah didaftarkan.', 'error', 4500);
+    return;
+  }
   const rawDev = ($('sellerBuyerDeviceInput')?.value || '').trim().toUpperCase();
+  if (!/^BRK-[A-Z0-9]{8}$/.test(rawDev)) {
+    showToast('Format ID perangkat pembeli tidak valid. Minta ID yang tampil pada aplikasi pembeli (contoh: BRK-A1B2C3D4).', 'warn', 4500);
+    return;
+  }
   const planKey = ($('sellerPlanSelect')?.value || 'monthly') === 'yearly' ? 'yearly' : 'monthly';
   if (!rawDev || rawDev.length < 4) {
     showToast('Masukkan ID HP pembeli terlebih dahulu (contoh: BRK-A1B2C3D4).', 'warn', 3800);
@@ -638,7 +666,7 @@ async function handleUnlockSubmit(e) {
   const upperEntered = entered.toUpperCase();
   const curDev = getOrCreateDeviceId();
   if (upperEntered === ADMIN_MASTER_KEY) {
-    activateAdminMode('Akses Admin dibuka! Anda dapat membuat kode aktivasi 1 HP untuk pembeli.');
+    activateAdminMode(`Perangkat ${curDev} berhasil didaftarkan sebagai OWNER. Generator kode aktivasi siap digunakan.`);
     return;
   }
   if (/^BRK-[A-Z0-9]{6,10}$/.test(upperEntered)) {
@@ -2633,7 +2661,7 @@ function handleDelegatedClick(e) {
     const enteredKey = window.prompt('Masukkan kunci OWNER untuk membuka akses pemilik:');
     if (enteredKey === null) return;
     if (String(enteredKey).trim().toUpperCase() === ADMIN_MASTER_KEY) {
-      activateAdminMode('Mode Pemilik aktif. Akses penuh dan penambahan nasabah tidak memerlukan langganan.');
+      activateAdminMode(`Perangkat ${getOrCreateDeviceId()} berhasil didaftarkan sebagai OWNER. Berikutnya dikenali otomatis.`);
       updateLockUi();
     } else {
       showToast('Kunci OWNER tidak sesuai. Akses pemilik tidak dibuka.', 'error', 4200);
@@ -2703,7 +2731,7 @@ function handleDelegatedClick(e) {
   if (target.closest('#copyRekBtn')) { copyTargetAccountNumber(); return; }
   if (target.closest('#copyDeviceIdBtn')) { copyBuyerDeviceId(); return; }
   if (target.closest('#generateBuyerCodeBtn')) { handleGenerateBuyerCode(); return; }
-  if (target.closest('#copyGeneratedCodeBtn')) { copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return; }
+  if (target.closest('#copyGeneratedCodeBtn')) { if (!isAdminUnlockedSession()) { showToast('Hanya OWNER yang dapat menyalin kode aktivasi.', 'error'); return; } copyTextWithToast($('generatedCodeText')?.textContent || '', 'Kode Aktivasi 1 HP'); return; }
   if (target.closest('#copyBuyerMsgBtn')) { copyBuyerActivationReply(); return; }
   if (target.closest('#sendPaymentProofWaBtn')) { sendPaymentProofToAdminWa(); return; }
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
