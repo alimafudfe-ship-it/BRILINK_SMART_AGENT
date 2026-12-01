@@ -3,7 +3,7 @@ const localToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const TRIAL_MAX_CUSTOMERS = 10;
+// Kapasitas nasabah tidak dibatasi; saat lisensi berakhir hanya penambahan nasabah baru yang dihentikan.
 const ACTIVATION_WA = '085697834766';
 const DB_NAME = 'brilink-smart-agent-v044';
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
@@ -204,16 +204,15 @@ function loadTrialLockState() {
       return;
     }
     if (bound && bound.expired) {
-      trialLimitLocked = true;
-      trialLockReason = getLicenseExpiryMessage();
-      try { localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify({ locked: true, reason: trialLockReason })); } catch (e) {}
+      trialLimitLocked = false;
+      trialLockReason = '';
+      try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
       return;
     }
-    const raw = localStorage.getItem(LOCK_STORAGE_KEY);
-    if (!raw) { trialLimitLocked = false; trialLockReason = ''; return; }
-    const st = JSON.parse(raw);
-    trialLimitLocked = Boolean(st.locked);
-    trialLockReason = String(st.reason || '');
+    // Hapus kunci trial lama (termasuk batas 10 nasabah) agar tidak menghalangi akses data.
+    localStorage.removeItem(LOCK_STORAGE_KEY);
+    trialLimitLocked = false;
+    trialLockReason = '';
   } catch (e) { trialLimitLocked = false; trialLockReason = ''; }
 }
 
@@ -242,13 +241,9 @@ function setAdminUnlockedSession(active = true) {
 }
 
 function isDesktopAdminDevice() {
-  try {
-    const ua = navigator.userAgent || '';
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || (window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
-    return !isMobile;
-  } catch (e) {
-    return false;
-  }
+  // Perangkat desktop tidak otomatis memperoleh hak admin atau melewati masa langganan.
+  // Akses admin hanya dibuka dengan kunci admin secara eksplisit.
+  return false;
 }
 
 function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.') {
@@ -258,7 +253,7 @@ function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.
 
 const LICENSE_PLANS = {
   monthly: { label: 'Paket Bulanan', priceText: 'Rp15.000', days: 30, prefix: 'BRK30' },
-  yearly: { label: 'Paket Tahunan', priceText: 'Rp100.000', days: 365, prefix: 'BRK365' }
+  yearly: { label: 'Paket Tahunan', priceText: 'Rp150.000', days: 365, prefix: 'BRK365' }
 };
 const DEVICE_ID_STORAGE_KEY = 'brilink-device-id-v1';
 const LICENSE_STATE_STORAGE_KEY = 'brilink-license-binding-v1';
@@ -361,12 +356,21 @@ function updateSubscriptionNotice() {
   if (!notice) return;
   const state = getLicenseTimeState();
   const isAdmin = isAdminUnlockedSession() || isDesktopAdminDevice();
-  if (isAdmin || !state.license || state.expired || state.remainingMs > 24 * 60 * 60 * 1000) {
+  if (isAdmin || !state.license) {
+    notice.classList.add('hidden');
+    return;
+  }
+  if (state.expired) {
+    notice.textContent = 'Masa langganan telah habis. Data, transaksi, dan laporan tetap dapat dilihat. Penambahan nasabah baru dinonaktifkan sampai langganan diperpanjang.';
+    notice.classList.remove('hidden');
+    return;
+  }
+  if (state.remainingMs > 24 * 60 * 60 * 1000) {
     notice.classList.add('hidden');
     return;
   }
   const hours = Math.max(1, Math.ceil(state.remainingMs / (60 * 60 * 1000)));
-  notice.textContent = `Paket Anda akan habis dalam ${hours} jam. Silakan perpanjang dan hubungi admin WhatsApp 085697834766.`;
+  notice.textContent = `Paket Anda akan habis dalam ${hours} jam. Silakan perpanjang melalui admin WhatsApp 085697834766.`;
   notice.classList.remove('hidden');
 }
 
@@ -523,11 +527,16 @@ function updateLockUi() {
   if (adminAccess || (boundLic && !licenseExpired)) {
     trialLimitLocked = false;
     isAppUnlocked = true;
-  } else if (licenseExpired) {
-    trialLimitLocked = true;
-    trialLockReason = getLicenseExpiryMessage();
   }
-  const shouldLock = licenseExpired || trialLimitLocked || (appPassEnabled && !isAppUnlocked);
+  // Lisensi kedaluwarsa tidak mengunci aplikasi: hanya fungsi tambah nasabah yang dibatasi.
+  trialLimitLocked = false;
+  const shouldLock = appPassEnabled && !isAppUnlocked;
+  const saveBtn = $('saveBtn');
+  const isEditingCard = cardFormMode === 'edit' && Boolean(currentCardId);
+  if (saveBtn) {
+    saveBtn.disabled = Boolean(licenseExpired && !adminAccess && !isEditingCard);
+    saveBtn.title = saveBtn.disabled ? 'Langganan habis. Perpanjang untuk menambah nasabah baru.' : '';
+  }
   syncPlanCardHighlight();
   updateSubscriptionNotice();
   const ov = $('lockOverlay');
@@ -540,25 +549,10 @@ function updateLockUi() {
   const passDesc = $('lockPassDesc');
 
   if (shouldLock) {
-    if (trialLimitLocked || licenseExpired) {
-      if (subBox) subBox.classList.remove('hidden');
-      if (trialBanner) {
-        trialBanner.classList.remove('hidden');
-        if ($('trialLimitMsg')) {
-          $('trialLimitMsg').textContent = licenseExpired
-            ? getLicenseExpiryMessage()
-            : (trialLockReason || `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`);
-        }
-      }
-      if (passTitle) passTitle.textContent = licenseExpired ? 'Masa Langganan Habis — Perpanjang Aktivasi' : 'Aplikasi Terkunci — Aktivasi Lisensi';
-      if (passDesc) passDesc.innerHTML = licenseExpired
-        ? `Paket Anda telah berakhir. Pilih paket perpanjangan, kirim bukti transfer dan ID HP ke admin WhatsApp <strong>${ACTIVATION_WA}</strong>, lalu masukkan kode aktivasi baru.`
-        : `Anda telah memasukkan <strong>${TRIAL_MAX_CUSTOMERS} nama nasabah</strong>. Setelah transfer & menerima kode aktivasi dari admin (<strong>${ACTIVATION_WA}</strong>), masukkan kode aktivasi 1 HP di bawah ini:`;
-    } else {
-      if (trialBanner) trialBanner.classList.add('hidden');
-      if (passTitle) passTitle.textContent = 'Kunci Aplikasi';
-      if (passDesc) passDesc.innerHTML = 'Masukkan password untuk membuka <strong>BRILink Smart Agent</strong>.';
-    }
+    if (trialBanner) trialBanner.classList.add('hidden');
+    if (subBox) subBox.classList.add('hidden');
+    if (passTitle) passTitle.textContent = 'Kunci Aplikasi';
+    if (passDesc) passDesc.innerHTML = 'Masukkan password untuk membuka <strong>BRILink Smart Agent</strong>.';
     if ($('unlockPassInput')) { $('unlockPassInput').value = ''; setTimeout(() => $('unlockPassInput')?.focus(), 60); }
     if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
     if ($('recoveryResetBox')) $('recoveryResetBox').classList.add('hidden');
@@ -877,6 +871,7 @@ function updateCardFormModeUi() {
   if (cancelBtn) {
     cancelBtn.classList.toggle('hidden', !isEdit);
   }
+  updateLockUi();
 }
 
 function resetFormForNextNewCustomer(keepStoreIdentity = true) {
@@ -1042,21 +1037,8 @@ async function refresh() {
       : (q ? '<p class="hint">Tidak ada kartu nasabah yang cocok dengan pencarian.</p>' : '<p class="hint">Belum ada kartu tersimpan.</p>');
   }
   await updateActiveCustomerBadge();
-  try {
-    const cardsNow = await all('cards');
-    const bound = getValidBoundLicense();
-    if (bound && bound.expired && !isAdminUnlockedSession() && !isDesktopAdminDevice()) {
-      persistTrialLock(true, getLicenseExpiryMessage());
-    } else if (isAdminUnlockedSession() || isDesktopAdminDevice() || (bound && !bound.expired)) {
-      if (trialLimitLocked) persistTrialLock(false, '');
-    } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
-      if (!trialLimitLocked) {
-        persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`);
-      }
-    } else if (trialLimitLocked && cardsNow.length < TRIAL_MAX_CUSTOMERS) {
-      persistTrialLock(false, '');
-    }
-  } catch (e) {}
+  // Kapasitas kartu unlimited. Status langganan hanya memengaruhi tombol tambah nasabah.
+  updateLockUi();
 }
 
 async function save() {
@@ -1073,9 +1055,11 @@ async function save() {
     }
     const allCards = await all('cards');
     const isEditing = (cardFormMode === 'edit' && Boolean(currentCardId) && allCards.some(c => c.id === currentCardId));
-    if (!isEditing && allCards.length >= TRIAL_MAX_CUSTOMERS) {
-      persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Hubungi / kirim password ke nomor ${ACTIVATION_WA} untuk membuka aplikasi.`);
-      showToast(`Batas ${TRIAL_MAX_CUSTOMERS} nama tercapai. Aplikasi terkunci — hubungi ${ACTIVATION_WA}.`, 'warn', 5000);
+    const licenseState = getLicenseTimeState();
+    const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
+    if (!isEditing && licenseState.license && licenseState.expired && !adminAccess) {
+      updateLockUi();
+      showToast('Langganan telah habis. Anda tetap dapat melihat data dan laporan, tetapi tidak dapat menambah nasabah baru. Silakan perpanjang langganan.', 'warn', 6000);
       return;
     }
     const id = isEditing ? currentCardId : genId('card');
@@ -1150,21 +1134,7 @@ async function fillCustomerOptions(preferredId) {
     else if (preferredId === '') { $('txCustomer').value = ''; }
   }
   await updateActiveCustomerBadge();
-  try {
-    const cardsNow = await all('cards');
-    const bound = getValidBoundLicense();
-    if (bound && bound.expired && !isAdminUnlockedSession() && !isDesktopAdminDevice()) {
-      persistTrialLock(true, getLicenseExpiryMessage());
-    } else if (bound && !bound.expired) {
-      if (trialLimitLocked) persistTrialLock(false, '');
-    } else if (cardsNow.length >= TRIAL_MAX_CUSTOMERS) {
-      if (!trialLimitLocked) {
-        persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Pilih paket & kirim bukti transfer + ID HP ke ${ACTIVATION_WA} untuk mendapat kode aktivasi.`);
-      }
-    } else if (trialLimitLocked && cardsNow.length < TRIAL_MAX_CUSTOMERS) {
-      persistTrialLock(false, '');
-    }
-  } catch (e) {}
+  updateLockUi();
 }
 
 async function getRateObj(type) {
@@ -2528,7 +2498,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.9',
+    version: '0.7.0',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -2789,12 +2759,8 @@ window.addEventListener('offline', checkRealConnection);
 window.addEventListener('focus', updateSubscriptionNotice);
 document.addEventListener('visibilitychange', () => { if (!document.hidden) updateSubscriptionNotice(); });
 setInterval(() => {
-  const state = getLicenseTimeState();
-  if (state.license && state.expired && !isAdminUnlockedSession() && !isDesktopAdminDevice() && !trialLimitLocked) {
-    persistTrialLock(true, getLicenseExpiryMessage());
-  } else {
-    updateSubscriptionNotice();
-  }
+  updateSubscriptionNotice();
+  updateLockUi();
 }, 60 * 1000);
 ['pointerdown', 'keydown', 'touchstart'].forEach(evt => window.addEventListener(evt, resetIdleTimer, { passive: true }));
 
