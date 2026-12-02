@@ -768,6 +768,8 @@ function updateLockUi() {
 
   syncPlanCardHighlight();
   updateSubscriptionNotice();
+  const activateDeviceBtn = $('activateDeviceBtn');
+  if (activateDeviceBtn) activateDeviceBtn.classList.toggle('hidden', adminAccess);
   const ov = $('lockOverlay');
   if (!ov) return;
   ov.classList.toggle('hidden', !shouldLock);
@@ -2962,6 +2964,33 @@ function handleDelegatedClick(e) {
   if (target.closest('#removePassBtn')) { handleRemovePass(); return; }
   if (target.closest('#lockAppNowBtn')) { handleLockAppNow(); return; }
   if (target.closest('#unlockSubmitBtn')) { handleUnlockSubmit(e); return; }
+  if (target.closest('#activateDeviceBtn')) {
+    if (isAdminUnlockedSession()) return;
+    const ov = $('lockOverlay');
+    if (ov) ov.classList.remove('hidden');
+    $('trialLimitBanner')?.classList.add('hidden');
+    $('subscriptionBox')?.classList.remove('hidden');
+    $('passUnlockFields')?.classList.remove('hidden');
+    $('passUnlockActions')?.classList.remove('hidden');
+    $('buyerFirstSetupBox')?.classList.add('hidden');
+    $('recoveryResetBox')?.classList.add('hidden');
+    $('closeSubscriptionBtn')?.classList.remove('hidden');
+    if ($('lockTitle')) $('lockTitle').textContent = 'Aktivasi Perangkat Pembeli';
+    if ($('lockPassDesc')) $('lockPassDesc').textContent = 'Kirim ID perangkat kepada OWNER. Setelah menerima kode, masukkan kode aktivasi di bawah untuk memverifikasi perangkat ini.';
+    const label = document.querySelector('label[for="unlockPassInput"]');
+    if (label) label.textContent = 'Kode Aktivasi dari OWNER';
+    if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = 'Verifikasi & Aktivasi';
+    if ($('unlockPassInput')) {
+      $('unlockPassInput').value = '';
+      $('unlockPassInput').type = 'text';
+      $('unlockPassInput').placeholder = 'Masukkan kode aktivasi dari OWNER';
+      $('unlockPassInput').focus();
+    }
+    if ($('buyerDeviceIdDisplay')) $('buyerDeviceIdDisplay').textContent = getOrCreateDeviceId();
+    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = '';
+    syncPlanCardHighlight();
+    return;
+  }
   if (target.closest('#openSubscriptionBtn')) {
     const ov = $('lockOverlay');
     if (ov) ov.classList.remove('hidden');
