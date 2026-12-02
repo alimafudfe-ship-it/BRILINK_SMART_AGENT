@@ -768,8 +768,10 @@ function updateLockUi() {
 
   syncPlanCardHighlight();
   updateSubscriptionNotice();
+  // Aktivasi/perpanjangan tidak ditampilkan terus-menerus di header.
+  // Form kode hanya muncul di overlay ketika uji coba habis atau lisensi kedaluwarsa.
   const activateDeviceBtn = $('activateDeviceBtn');
-  if (activateDeviceBtn) activateDeviceBtn.classList.toggle('hidden', adminAccess);
+  if (activateDeviceBtn) activateDeviceBtn.classList.add('hidden');
   const ov = $('lockOverlay');
   if (!ov) return;
   ov.classList.toggle('hidden', !shouldLock);
@@ -796,13 +798,15 @@ function updateLockUi() {
       if ($('passUnlockActions')) $('passUnlockActions').classList.remove('hidden');
       if ($('closeSubscriptionBtn')) $('closeSubscriptionBtn').classList.add('hidden');
       if (passTitle) passTitle.textContent = licenseExpired ? 'Masa Langganan Telah Berakhir' : 'Masa Uji Coba Gratis Telah Berakhir';
-      if (passDesc) passDesc.textContent = 'Silakan pilih paket, lakukan pembayaran, lalu masukkan kode aktivasi yang diterbitkan OWNER untuk perangkat ini.';
-      if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = 'Aktivasi / Perpanjangan';
-      if (unlockLabel) unlockLabel.textContent = 'Kode Aktivasi (khusus perangkat ini)';
+      if (passDesc) passDesc.textContent = licenseExpired
+        ? 'Langganan perangkat ini sudah berakhir. Pilih paket perpanjangan, lakukan pembayaran, lalu masukkan Kode Perpanjangan dari OWNER.'
+        : 'Masa uji coba telah habis. Untuk pertama kali berlangganan, pilih paket, lakukan pembayaran, lalu masukkan Kode Aktivasi dari OWNER.';
+      if ($('unlockSubmitBtn')) $('unlockSubmitBtn').textContent = licenseExpired ? 'Verifikasi Kode Perpanjangan' : 'Verifikasi Kode Aktivasi';
+      if (unlockLabel) unlockLabel.textContent = licenseExpired ? 'Kode Perpanjangan (khusus perangkat ini)' : 'Kode Aktivasi (khusus perangkat ini)';
       if ($('unlockPassInput')) {
         $('unlockPassInput').value = '';
         $('unlockPassInput').type = 'text';
-        $('unlockPassInput').placeholder = 'Masukkan kode aktivasi dari OWNER';
+        $('unlockPassInput').placeholder = licenseExpired ? 'Masukkan kode perpanjangan dari OWNER' : 'Masukkan kode aktivasi dari OWNER';
       }
       if ($('toggleRecoveryBtn')) $('toggleRecoveryBtn').classList.add('hidden');
     } else if (firstSetupNeeded) {
