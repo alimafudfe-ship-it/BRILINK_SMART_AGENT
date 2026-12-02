@@ -251,9 +251,25 @@ let ownerSecretTapTimer = null;
 
 function promptHiddenOwnerAccess() {
   if (isAdminUnlockedSession()) {
+    const confirmBuyer = window.prompt(
+      `Perangkat ini terdaftar sebagai OWNER. Untuk mengubah HANYA perangkat/browser ini menjadi PEMBELI, ketik PEMBELI.\n\nData nasabah, transaksi, profil toko, ID perangkat, dan lisensi tidak dihapus. Status OWNER di PC/perangkat lain tidak berubah.`
+    );
+    if (String(confirmBuyer || '').trim().toUpperCase() === 'PEMBELI') {
+      try {
+        // Hapus hanya penanda OWNER lokal pada perangkat ini. Jangan sentuh data aplikasi lainnya.
+        localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY);
+        localStorage.removeItem(OWNER_DEVICE_STORAGE_KEY);
+      } catch (e) {
+        showToast('Gagal mengubah status perangkat. Periksa izin penyimpanan browser.', 'error', 4500);
+        return;
+      }
+      showToast('Perangkat ini sekarang menjadi PEMBELI. Data lama tetap tersimpan.', 'success', 3500);
+      setTimeout(() => window.location.reload(), 900);
+      return;
+    }
     isAppUnlocked = true;
     updateLockUi();
-    showToast('Perangkat ini sudah terdaftar sebagai OWNER. Akses penuh aktif otomatis.', 'success', 3500);
+    showToast('Status OWNER tetap aktif pada perangkat ini.', 'success', 3000);
     return;
   }
   const enteredKey = window.prompt('Akses khusus OWNER — masukkan kunci pemilik:');
