@@ -64,6 +64,38 @@ const TX_META_CONFIG = {
 };
 
 const fields = ['storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
+const STORE_PROFILE_STORAGE_KEY = 'brilink-store-profile-v087';
+const STORE_PROFILE_FIELDS = ['storeName', 'agent', 'agentNo', 'address'];
+
+function saveStoreProfile(source = null) {
+  const profile = {};
+  STORE_PROFILE_FIELDS.forEach(key => {
+    const value = source && Object.prototype.hasOwnProperty.call(source, key)
+      ? String(source[key] ?? '').trim()
+      : String($(key)?.value ?? '').trim();
+    profile[key] = value;
+  });
+  try { localStorage.setItem(STORE_PROFILE_STORAGE_KEY, JSON.stringify(profile)); } catch (e) {}
+  return profile;
+}
+
+function loadStoreProfile(fallbackCards = []) {
+  let profile = null;
+  try {
+    const raw = localStorage.getItem(STORE_PROFILE_STORAGE_KEY);
+    if (raw) profile = JSON.parse(raw);
+  } catch (e) {}
+  if (!profile || !STORE_PROFILE_FIELDS.some(key => String(profile[key] || '').trim())) {
+    const latest = Array.isArray(fallbackCards) ? fallbackCards.find(card => card && !card.isSample) : null;
+    if (latest) profile = Object.fromEntries(STORE_PROFILE_FIELDS.map(key => [key, String(latest[key] || '')]));
+  }
+  if (!profile) return;
+  STORE_PROFILE_FIELDS.forEach(key => {
+    const el = $(key);
+    if (el && !String(el.value || '').trim()) el.value = String(profile[key] || '');
+  });
+  saveStoreProfile(profile);
+}
 const TX_TYPES = ['Transfer', 'Tarik tunai', 'Setor tunai', 'Pembayaran tagihan', 'Pembelian pulsa / token', 'Top up e-wallet', 'Lainnya'];
 const money = n => 'Rp' + (Number(n) || 0).toLocaleString('id-ID');
 
@@ -341,7 +373,7 @@ function showTrialCustomerLimitNotice() {
   const message = $('trialLimitMsg');
   if (overlay) overlay.classList.remove('hidden');
   if (banner) banner.classList.remove('hidden');
-  if (message) message.textContent = `Anda telah mencapai batas ${TRIAL_CUSTOMER_LIMIT} nasabah pada masa uji coba gratis. Untuk mendaftarkan nasabah berikutnya, silakan berlangganan BRILINK SMART AGENT. Data nasabah dan transaksi yang sudah tersimpan tetap aman.`;
+  if (message) message.textContent = `Masa uji coba gratis mencakup maksimal ${TRIAL_CUSTOMER_LIMIT} nasabah. Batas tersebut telah tercapai. Untuk mendaftarkan nasabah berikutnya, silakan aktifkan paket berlangganan BRILINK SMART AGENT. Seluruh data nasabah dan riwayat transaksi yang telah tersimpan tetap aman.`;
   $('subscriptionBox')?.classList.remove('hidden');
   $('passUnlockFields')?.classList.remove('hidden');
   $('passUnlockActions')?.classList.remove('hidden');
@@ -703,8 +735,8 @@ function updateLockUi() {
   const passwordLocked = appPassEnabled && !isAppUnlocked;
   const shouldLock = !adminAccess && (subscriptionRequired || firstSetupNeeded || passwordLocked);
 
-  // Nasabah tetap dapat didaftarkan selama masa uji coba maupun setelahnya.
-  // Batas 10 transaksi hanya membatasi penyimpanan transaksi berikutnya.
+  // Pembatasan pendaftaran nasabah divalidasi tepat saat penyimpanan di save().
+  // Data lama tetap dapat dibuka; OWNER dan lisensi aktif tidak dibatasi.
   const saveAndTxBtn = $('saveAndTxBtn');
   if (saveAndTxBtn) {
     saveAndTxBtn.disabled = false;
@@ -1297,6 +1329,7 @@ async function refresh() {
 async function save(options = {}) {
   try {
     const v = values();
+    saveStoreProfile(v);
     if (!v.storeName || !v.agent || !v.customer) {
       const missing = [];
       if (!v.storeName) missing.push('Nama toko');
@@ -1325,10 +1358,15 @@ async function save(options = {}) {
     const mergedMarks = isEditing ? [...new Set([...oldMarks, ...checkedMarks])].filter(n => n >= 1 && n <= maxCount).sort((a, b) => a - b) : [];
     const item = { ...v, id, checkedMarks: mergedMarks, completedCycles: Number(old?.completedCycles) || 0, isSample: false, updatedAt: Date.now() };
     await put('cards', item);
+    let reachedCustomerLimit = false;
     if (!isEditing && !adminAccess && !hasLicense) {
-      setTrialCustomerCount(getTrialCustomerCount(allCards) + 1);
+      const newCount = getTrialCustomerCount(allCards) + 1;
+      setTrialCustomerCount(newCount);
+      reachedCustomerLimit = newCount >= TRIAL_CUSTOMER_LIMIT;
     }
     const savedName = v.customer;
+    // Simpan profil toko secara terpisah agar tetap terisi setelah refresh dan setelah form nasabah dikosongkan.
+    saveStoreProfile(v);
     resetFormForNextNewCustomer(true);
     await refresh();
     await fillCustomerOptions(id);
@@ -1338,6 +1376,11 @@ async function save(options = {}) {
     } else {
       $('customer')?.focus();
       showToast(isEditing ? `Perubahan data "${savedName}" disimpan. Form siap input nasabah baru.` : `Data "${savedName}" tersimpan! Form otomatis siap untuk input nasabah baru.`, 'success', 3800);
+    }
+    // Beri tahu tepat setelah nasabah ke-10 berhasil disimpan. Dialog dapat ditutup;
+    // pendaftaran nasabah ke-11 tetap diblokir sampai lisensi diaktifkan.
+    if (reachedCustomerLimit) {
+      showTrialCustomerLimitNotice();
     }
   } catch (err) {
     showToast('Gagal menyimpan kartu: ' + (err?.message || err), 'error', 4500);
@@ -2998,6 +3041,7 @@ function bindEvents() {
     const el = document.getElementById(k);
     if (!el) return;
     const update = () => {
+      if (STORE_PROFILE_FIELDS.includes(k)) saveStoreProfile();
       if (k === 'count') checkedMarks = checkedMarks.filter(n => n <= Number(el.value || 30));
       render();
     };
@@ -3099,12 +3143,17 @@ async function bootApp() {
     setRightTab('all');
     await initFinance();
     const remainingCards = (await all('cards')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    resetFormForNextNewCustomer(false);
+    loadStoreProfile(remainingCards);
+    resetFormForNextNewCustomer(true);
     if (remainingCards.length > 0) {
       await fillCustomerOptions(remainingCards[0].id);
     }
     await refresh();
     updateLockUi();
+    // Tampilkan pengingat juga untuk perangkat yang sudah mencapai kuota sebelum versi ini dipasang.
+    const buyerAtCustomerLimit = !isAdminUnlockedSession() && !hasUsableBuyerLicense()
+      && getTrialCustomerCount(remainingCards) >= TRIAL_CUSTOMER_LIMIT;
+    if (buyerAtCustomerLimit) showTrialCustomerLimitNotice();
   } catch (err) {
     console.error('Boot error:', err);
     showToast('Terjadi kendala saat memuat data: ' + (err?.message || err), 'error', 5000);
