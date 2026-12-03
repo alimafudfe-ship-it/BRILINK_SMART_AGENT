@@ -389,7 +389,7 @@ function showTrialCustomerLimitNotice() {
   const message = $('trialLimitMsg');
   if (overlay) overlay.classList.remove('hidden');
   if (banner) banner.classList.remove('hidden');
-  if (message) message.textContent = `Masa uji coba gratis mencakup maksimal ${TRIAL_CUSTOMER_LIMIT} nasabah. Batas tersebut telah tercapai. Untuk mendaftarkan nasabah berikutnya, silakan aktifkan paket berlangganan BRILINK SMART AGENT. Seluruh data nasabah dan riwayat transaksi yang telah tersimpan tetap aman.`;
+  if (message) message.textContent = `Masa uji coba gratis mencakup maksimal ${TRIAL_CUSTOMER_LIMIT} nasabah. Batas tersebut telah tercapai. Untuk mendaftarkan nasabah berikutnya, silakan aktifkan paket berlangganan SMART AGENT. Seluruh data nasabah dan riwayat transaksi yang telah tersimpan tetap aman.`;
   $('subscriptionBox')?.classList.remove('hidden');
   $('passUnlockFields')?.classList.remove('hidden');
   $('passUnlockActions')?.classList.remove('hidden');
@@ -538,7 +538,7 @@ async function handleBuyerFirstPasswordSetup() {
   ['buyerFirstPass','buyerFirstPassConfirm','buyerFirstRecovery'].forEach(id => { if ($(id)) $(id).value = ''; });
   updateLockUi();
   resetIdleTimer();
-  showToast('Password pribadi tersimpan. Selamat menggunakan BRILINK SMART AGENT.', 'success', 5000);
+  showToast('Password pribadi tersimpan. Selamat menggunakan SMART AGENT.', 'success', 5000);
 }
 
 function getLicenseTimeState() {
@@ -553,7 +553,7 @@ function getLicenseTimeState() {
 function getLicenseExpiryMessage() {
   const state = getLicenseTimeState();
   if (!state.license || !state.expired) return '';
-  return 'Masa langganan BRILink Smart Agent telah habis. Silakan perpanjang paket dan hubungi admin melalui WhatsApp 085697834766 untuk aktivasi kembali.';
+  return 'Masa langganan SMART AGENT telah habis. Silakan perpanjang paket dan hubungi admin melalui WhatsApp 085697834766 untuk aktivasi kembali.';
 }
 
 function updateSubscriptionNotice() {
@@ -599,7 +599,7 @@ async function copyBuyerDeviceId() {
 function sendPaymentProofToAdminWa() {
   const devId = getOrCreateDeviceId();
   const msg = [
-    '*ID PERANGKAT PEMBELI — BRILINK SMART AGENT*',
+    '*ID PERANGKAT PEMBELI — SMART AGENT*',
     '',
     `ID Perangkat: *${devId}*`,
     '',
@@ -624,7 +624,7 @@ function copyBuyerActivationReply() {
   const devId = el?.dataset?.devId || '-';
   const planLbl = el?.dataset?.planLabel || 'Paket Aktif';
   const msg = [
-    '*KODE AKTIVASI 1 HP — BRILINK SMART AGENT*',
+    '*KODE AKTIVASI 1 HP — SMART AGENT*',
     `ID HP Pembeli: *${devId}*`,
     `Paket: *${planLbl}*`,
     `Kode Aktivasi: *${code}*`,
@@ -790,7 +790,7 @@ function updateLockUi() {
         trialBanner.classList.remove('hidden');
         const msg = $('trialLimitMsg');
         if (msg) msg.textContent = licenseExpired
-          ? 'Masa langganan BRILINK SMART AGENT telah berakhir. Silakan lakukan perpanjangan untuk melanjutkan transaksi. Data nasabah dan riwayat transaksi tetap tersimpan.'
+          ? 'Masa langganan SMART AGENT telah berakhir. Silakan lakukan perpanjangan untuk melanjutkan transaksi. Data nasabah dan riwayat transaksi tetap tersimpan.'
           : `Anda telah menggunakan ${TRIAL_TX_LIMIT} transaksi gratis. Untuk melanjutkan transaksi, silakan pilih paket berlangganan dan hubungi OWNER.`;
       }
       if (subBox) subBox.classList.remove('hidden');
@@ -1649,7 +1649,7 @@ function buildReceiptJpegBlob(ctx) {
       c.font = 'bold 42px system-ui, Segoe UI, Arial, sans-serif';
       c.fillStyle = 'rgba(11, 93, 168, 0.055)';
       c.textAlign = 'center';
-      c.fillText(`${storeName || 'BRILINK SMART AGENT'} · ${codeStr}`, 0, 0);
+      c.fillText(`${storeName || 'SMART AGENT'} · ${codeStr}`, 0, 0);
       c.restore();
 
       // Kop Surat
@@ -2103,7 +2103,7 @@ function updateReportPrintHeader() {
   const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
   const rangeText = (rangeEl?.textContent || '').trim() || localToday();
-  $('reportPrintTitle').textContent = 'Laporan Transaksi & Komisi — BRILink Smart Agent';
+  $('reportPrintTitle').textContent = 'Laporan Transaksi & Komisi — SMART AGENT';
   if ($('reportPrintStore')) {
     $('reportPrintStore').textContent = `${storeName} · Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`;
   }
@@ -2130,7 +2130,7 @@ function triggerPrint(mode) {
 }
 
 function buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details }) {
-  const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+  const storeName = ($('storeName')?.value || '').trim() || 'SMART AGENT';
   const agentName = ($('agent')?.value || '').trim() || '—';
   const agentNo = ($('agentNo')?.value || '').trim();
   const address = ($('address')?.value || '').trim();
@@ -2180,7 +2180,7 @@ function buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAd
   }
 
   lines.push(`--------------------------------`);
-  lines.push(`_Ringkasan laporan dari BRILink Smart Agent._`);
+  lines.push(`_Ringkasan laporan dari SMART AGENT._`);
   return lines.join('\n');
 }
 
@@ -2404,7 +2404,7 @@ function buildReportPdfBlob(reportData) {
   startPage();
 
   // ===== KOP SURAT =====
-  drawText('Laporan Transaksi & Komisi — BRILink Smart Agent', marginL, y, { size: 12.5, bold: true, color: [0.04, 0.36, 0.66] });
+  drawText('Laporan Transaksi & Komisi — SMART AGENT', marginL, y, { size: 12.5, bold: true, color: [0.04, 0.36, 0.66] });
   y -= 15;
   drawText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, marginL, y, { size: 10.5, bold: true, color: [0.07, 0.1, 0.16] });
   y -= 13;
@@ -2601,7 +2601,7 @@ function buildReportPdfBlob(reportData) {
   // Footer kecil
   if (y - 20 >= bottomY) {
     y -= 12;
-    drawText(`Dicetak melalui BRILink Smart Agent · ${new Date().toLocaleString('id-ID')}`, marginL, y, { size: 7.5, bold: false, color: [0.42, 0.48, 0.56] });
+    drawText(`Dicetak melalui SMART AGENT · ${new Date().toLocaleString('id-ID')}`, marginL, y, { size: 7.5, bold: false, color: [0.42, 0.48, 0.56] });
   }
 
   flushPage();
@@ -2647,7 +2647,7 @@ function buildReportPdfBlob(reportData) {
 function getReportFileName() {
   const { period, anchor } = getReportBounds();
   const suffix = period === 'daily' ? anchor : period === 'weekly' ? `mingguan-${anchor}` : period === 'monthly' ? anchor.slice(0, 7) : anchor.slice(0, 4);
-  return `laporan-brilink-${period}-${suffix}.pdf`;
+  return `laporan-smart-agent-${period}-${suffix}.pdf`;
 }
 
 function triggerBlobDownload(blob, fileName) {
@@ -2680,7 +2680,7 @@ async function ensureReportReadyAndDownloadPdf() {
 
 function buildPdfWaCaption(fileName, targetRoleLabel) {
   const { period, anchor, start, end } = getReportBounds();
-  const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+  const storeName = ($('storeName')?.value || '').trim() || 'SMART AGENT';
   const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[period] || 'Harian';
   const rangeLabel = period === 'daily'
@@ -2832,7 +2832,7 @@ async function renderReport() {
 
 async function exportData() {
   const payload = {
-    app: 'BRILink Smart Agent',
+    app: 'SMART AGENT',
     version: '0.7.0',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
@@ -2841,7 +2841,7 @@ async function exportData() {
     rates: await all('rates')
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
-  triggerBlobDownload(blob, `brilink-smart-agent-backup-${localToday()}.json`);
+  triggerBlobDownload(blob, `smart-agent-backup-${localToday()}.json`);
   showToast('File backup JSON berhasil diunduh.', 'success');
 }
 

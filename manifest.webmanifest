@@ -1,7 +1,7 @@
 {
-  "name": "BRILink Smart Agent",
-  "short_name": "BRILink Agent",
-  "description": "PWA offline kartu nasabah, transaksi & komisi",
+  "name": "SMART AGENT",
+  "short_name": "SMART AGENT",
+  "description": "Aplikasi Manajemen Agen Perbankan",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
