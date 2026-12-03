@@ -63,9 +63,9 @@ const TX_META_CONFIG = {
   'Lainnya': { label1: 'Kategori keperluan', type1: 'text', placeholder1: 'Contoh: Kirim paket / administrasi', label2: 'Nomor referensi / keterangan', placeholder2: 'Nomor referensi / catatan' }
 };
 
-const fields = ['storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
+const fields = ['bankIdentity', 'bankOther', 'storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
 const STORE_PROFILE_STORAGE_KEY = 'brilink-store-profile-v087';
-const STORE_PROFILE_FIELDS = ['storeName', 'agent', 'agentNo', 'address'];
+const STORE_PROFILE_FIELDS = ['bankIdentity', 'bankOther', 'storeName', 'agent', 'agentNo', 'address'];
 
 function saveStoreProfile(source = null) {
   const profile = {};
@@ -1170,6 +1170,8 @@ function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   cardFormMode = 'new';
   checkedMarks = [];
   const nextVals = {
+    bankIdentity: keepStoreIdentity ? cur.bankIdentity : '',
+    bankOther: keepStoreIdentity ? cur.bankOther : '',
     storeName: keepStoreIdentity ? cur.storeName : '',
     agent: keepStoreIdentity ? cur.agent : '',
     agentNo: keepStoreIdentity ? cur.agentNo : '',
@@ -1182,6 +1184,7 @@ function resetFormForNextNewCustomer(keepStoreIdentity = true) {
     slogan: keepStoreIdentity ? (cur.slogan || 'Terima kasih telah menjadi nasabah kami') : 'Terima kasih telah menjadi nasabah kami'
   };
   fields.forEach(k => { const el = $(k); if (el) el.value = nextVals[k] ?? ''; });
+  updateBankOtherVisibility();
   updateCardFormModeUi();
   render();
   updateChecklistStatus();
@@ -1204,6 +1207,7 @@ function fill(v, mode) {
     const el = $(k);
     if (el) el.value = v[k] ?? (k === 'count' ? '30' : k === 'theme' ? 'classic' : k === 'reward' ? 'Kumpulkan tanda sesuai ketentuan agen' : k === 'slogan' ? 'Terima kasih telah menjadi nasabah kami' : '');
   });
+  updateBankOtherVisibility();
   updateCardFormModeUi();
   render();
   updateChecklistStatus();
@@ -1217,6 +1221,7 @@ function render() {
   const max = Number(v.count) || 30;
   const isFull = checkedMarks.length >= max;
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
+  if ($('vBank')) $('vBank').textContent = (v.bankIdentity === 'Bank lainnya' ? v.bankOther : v.bankIdentity) || 'Identitas bank belum dipilih';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
   if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
@@ -3085,6 +3090,12 @@ function handleDelegatedClick(e) {
   }
 }
 
+function updateBankOtherVisibility() {
+  const isOther = $('bankIdentity')?.value === 'Bank lainnya';
+  $('bankOtherField')?.classList.toggle('hidden', !isOther);
+  if (!isOther && $('bankOther')) $('bankOther').value = '';
+}
+
 function bindEvents() {
   if (window.__brilinkEventsBound) return;
   window.__brilinkEventsBound = true;
@@ -3094,12 +3105,14 @@ function bindEvents() {
     if (!el) return;
     const update = () => {
       if (STORE_PROFILE_FIELDS.includes(k)) saveStoreProfile();
+      if (k === 'bankIdentity') { updateBankOtherVisibility(); saveStoreProfile(); }
       if (k === 'count') checkedMarks = checkedMarks.filter(n => n <= Number(el.value || 30));
       render();
     };
     el.addEventListener('input', update);
     el.addEventListener('change', update);
   });
+  updateBankOtherVisibility();
   if ($('cardSearch')) { $('cardSearch').addEventListener('input', async e => { cardSearchQuery = e.target.value || ''; await refresh(); }); }
   if ($('txSearch')) { $('txSearch').addEventListener('input', async e => { txSearchQuery = e.target.value || ''; await renderTransactions(); }); }
   if ($('txFilterType')) { $('txFilterType').addEventListener('change', async e => { txTypeFilter = e.target.value || 'ALL'; await renderTransactions(); }); }
