@@ -977,7 +977,10 @@ function renderTxDynamicFields() {
   const f1 = cfg.type1 === 'select'
     ? `<select id="txDetail1">${cfg.options1.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`
     : `<input id="txDetail1" type="text" placeholder="${esc(cfg.placeholder1 || '')}">`;
-  box.innerHTML = `<div class="field"><label for="txDetail1">${esc(cfg.label1)}</label>${f1}</div><div class="field"><label for="txDetail2">${esc(cfg.label2)}</label><input id="txDetail2" type="text" placeholder="${esc(cfg.placeholder2 || '')}"></div>`;
+  // Field nomor rekening, kartu, ID pelanggan, nomor HP, dan meter:
+  // inputmode hanya memunculkan keypad angka; value tetap string agar nol di depan tidak hilang.
+  const detail2InputMode = type === 'Lainnya' ? '' : ' inputmode="numeric"';
+  box.innerHTML = `<div class="field"><label for="txDetail1">${esc(cfg.label1)}</label>${f1}</div><div class="field"><label for="txDetail2">${esc(cfg.label2)}</label><input id="txDetail2" type="text"${detail2InputMode} autocomplete="off" placeholder="${esc(cfg.placeholder2 || '')}"></div>`;
 }
 
 function applyWorkspaceTheme(themeKey) {
