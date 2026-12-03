@@ -3090,10 +3090,30 @@ function handleDelegatedClick(e) {
   }
 }
 
+function updateAgentNoPlaceholder() {
+  const bank = $('bankIdentity')?.value || '';
+  const prefixes = {
+    'BRI / BRILink': 'BRI',
+    'BNI / Agen46': 'BNI',
+    'Mandiri Agen': 'MANDIRI',
+    'BSI Agen': 'BSI',
+    'BCA / Agen': 'BCA'
+  };
+  // Bank lain atau pilihan yang belum ditentukan memakai format netral.
+  const prefix = prefixes[bank] || (bank === 'Bank lainnya' ? 'AGEN' : 'NO-AGEN');
+  const input = $('agentNo');
+  if (input) {
+    input.placeholder = `${prefix}-001`;
+    input.title = `Contoh nomor agen untuk ${bank || 'bank yang dipilih'}: ${prefix}-001`;
+    input.setAttribute('aria-label', `Nomor agen, contoh ${prefix}-001`);
+  }
+}
+
 function updateBankOtherVisibility() {
   const isOther = $('bankIdentity')?.value === 'Bank lainnya';
   $('bankOtherField')?.classList.toggle('hidden', !isOther);
   if (!isOther && $('bankOther')) $('bankOther').value = '';
+  updateAgentNoPlaceholder();
 }
 
 function bindEvents() {
