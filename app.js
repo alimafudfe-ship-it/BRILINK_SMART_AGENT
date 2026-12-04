@@ -711,8 +711,8 @@ function renderTxDynamicFields() {
   if (!box) return;
   const f1 = cfg.type1 === 'select'
     ? `<select id="txDetail1">${cfg.options1.map(o => `<option value="${esc(o)}">${esc(o)}</option>`).join('')}</select>`
-    : `<input id="txDetail1" type="text" placeholder="${esc(cfg.placeholder1 || '')}">`;
-  box.innerHTML = `<div class="field"><label for="txDetail1">${esc(cfg.label1)}</label>${f1}</div><div class="field"><label for="txDetail2">${esc(cfg.label2)}</label><input id="txDetail2" type="text" placeholder="${esc(cfg.placeholder2 || '')}"></div>`;
+    : `<input id="txDetail1" type="text" inputmode="text" placeholder="${esc(cfg.placeholder1 || '')}">`;
+  box.innerHTML = `<div class="field"><label for="txDetail1">${esc(cfg.label1)}</label>${f1}</div><div class="field"><label for="txDetail2">${esc(cfg.label2)}</label><input id="txDetail2" type="text" inputmode="numeric" pattern="[0-9]*" placeholder="${esc(cfg.placeholder2 || '')}"></div>`;
 }
 
 function applyWorkspaceTheme(themeKey) {
@@ -897,26 +897,69 @@ function updateCardFormModeUi() {
   }
 }
 
+const AGENT_PROFILE_KEY = 'smart-agent-profile-v076';
+
+function saveAgentProfileFromForm(v = values()) {
+  const profile = {};
+  ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => {
+    const fallback = {bankIdentity:'BRI',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'};
+    profile[k] = String(v[k] ?? fallback[k] ?? '').trim();
+  });
+  try { localStorage.setItem(AGENT_PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
+  setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
+  return profile;
+}
+
+function loadAgentProfile(profile) {
+  if (!profile || typeof profile !== 'object') return false;
+  ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => {
+    const el = $(k);
+    if (el && profile[k] !== undefined && profile[k] !== null) el.value = String(profile[k]);
+  });
+  syncAgentNumberPrefix(false);
+  render();
+  setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
+  return true;
+}
+
+function setAgentProfileCollapsed(collapsed, notify = false) {
+  $('agentProfileFields')?.classList.toggle('profile-fields-hidden', Boolean(collapsed));
+  const btn = $('toggleAgentProfileBtn');
+  if (btn) {
+    btn.textContent = collapsed ? 'Edit Profil Toko & Agen' : 'Simpan profil & sembunyikan';
+    btn.setAttribute('aria-expanded', String(!collapsed));
+  }
+  const hint = $('agentProfileHint');
+  if (hint) hint.textContent = collapsed
+    ? 'Profil tersimpan dan otomatis dipakai pada setiap nasabah/transaksi baru.'
+    : 'Isi sekali. Identitas ini otomatis digunakan untuk nasabah berikutnya.';
+  if (notify) showToast(collapsed ? 'Profil toko & agen tersimpan.' : 'Mode edit profil toko & agen dibuka.', 'success');
+}
+
 function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   const cur = values();
+  let savedProfile = null;
+  try { savedProfile = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
+  const identity = keepStoreIdentity ? { ...cur, ...(savedProfile || {}) } : cur;
   currentCardId = null;
   cardFormMode = 'new';
   checkedMarks = [];
   const nextVals = {
-    storeName: keepStoreIdentity ? cur.storeName : '',
-    agent: keepStoreIdentity ? cur.agent : '',
-    bankIdentity: keepStoreIdentity ? (cur.bankIdentity || 'BRI') : 'BRI',
-    agentNo: keepStoreIdentity ? cur.agentNo : '',
-    address: keepStoreIdentity ? cur.address : '',
+    storeName: keepStoreIdentity ? identity.storeName : '',
+    agent: keepStoreIdentity ? identity.agent : '',
+    bankIdentity: keepStoreIdentity ? (identity.bankIdentity || 'BRI') : 'BRI',
+    agentNo: keepStoreIdentity ? identity.agentNo : '',
+    address: keepStoreIdentity ? identity.address : '',
     customer: '',
     phone: '',
-    count: keepStoreIdentity ? (cur.count || '30') : '30',
-    theme: keepStoreIdentity ? (cur.theme || 'classic') : 'classic',
-    reward: keepStoreIdentity ? (cur.reward || 'Kumpulkan tanda sesuai ketentuan agen') : 'Kumpulkan tanda sesuai ketentuan agen',
-    slogan: keepStoreIdentity ? (cur.slogan || 'Terima kasih telah menjadi nasabah kami') : 'Terima kasih telah menjadi nasabah kami'
+    count: keepStoreIdentity ? (identity.count || '30') : '30',
+    theme: keepStoreIdentity ? (identity.theme || 'classic') : 'classic',
+    reward: keepStoreIdentity ? (identity.reward || 'Kumpulkan tanda sesuai ketentuan agen') : 'Kumpulkan tanda sesuai ketentuan agen',
+    slogan: keepStoreIdentity ? (identity.slogan || 'Terima kasih telah menjadi nasabah kami') : 'Terima kasih telah menjadi nasabah kami'
   };
   fields.forEach(k => { const el = $(k); if (el) el.value = nextVals[k] ?? ''; });
   updateCardFormModeUi();
+  setAgentProfileCollapsed(Boolean(identity.storeName && identity.agent && identity.agentNo && identity.address), false);
   render();
   updateChecklistStatus();
   updateActiveCustomerBadge();
@@ -1107,10 +1150,12 @@ async function refresh() {
 async function save() {
   try {
     const v = values();
-    if (!v.storeName || !v.agent || !v.customer) {
+    if (!v.storeName || !v.agent || !v.agentNo || !v.address || !v.customer) {
       const missing = [];
       if (!v.storeName) missing.push('Nama toko');
       if (!v.agent) missing.push('Nama agen');
+      if (!v.agentNo) missing.push('No. agen');
+      if (!v.address) missing.push('Alamat agen');
       if (!v.customer) missing.push('Nama nasabah');
       setCardFormExpanded(true);
       showToast('Mohon isi: ' + missing.join(', ') + '.', 'error');
@@ -1130,8 +1175,9 @@ async function save() {
     const mergedMarks = isEditing ? [...new Set([...oldMarks, ...checkedMarks])].filter(n => n >= 1 && n <= maxCount).sort((a, b) => a - b) : [];
     const item = { ...v, id, checkedMarks: mergedMarks, completedCycles: Number(old?.completedCycles) || 0, isSample: false, updatedAt: Date.now() };
     await put('cards', item);
+    saveAgentProfileFromForm(v);
     const savedName = v.customer;
-    const goToTransaction = !isEditing && continueToTransactionAfterSave;
+    const goToTransaction = !isEditing;
     continueToTransactionAfterSave = false;
     resetFormForNextNewCustomer(true);
     await refresh();
@@ -2039,72 +2085,109 @@ async function shareOrOpenPdfOnWa(waPhone, fileName, blob, caption) {
   return 'opened_link';
 }
 
+function getReportJpegFileName() {
+  const d = lastReportData || {};
+  const period = String(d.start || localToday()).replace(/[^0-9-]/g, '');
+  return `Laporan_Transaksi_${period}.jpg`;
+}
+
+function buildReportJpegBlob(data) {
+  return new Promise((resolve, reject) => {
+    try {
+      const d = data || {};
+      const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+      const agentName = ($('agent')?.value || '').trim() || '-';
+      const agentNo = ($('agentNo')?.value || '').trim();
+      const address = ($('address')?.value || '').trim();
+      const periodMap = {daily:'Harian',weekly:'Mingguan',monthly:'Bulanan',yearly:'Tahunan',custom:'Rentang Tanggal'};
+      const periodLabel = periodMap[d.period] || 'Laporan';
+      const range = d.period === 'daily' ? d.start : `${d.start || ''} s.d. ${d.end || ''}`;
+      const W = 1200, pad = 54, contentW = W - pad * 2;
+      const probe = document.createElement('canvas').getContext('2d');
+      const lines = [];
+      const add = (text, size=25, bold=false, gap=14) => {
+        const value = String(text ?? '-');
+        probe.font = `${bold?'bold ':''}${size}px Arial, sans-serif`;
+        const words = value.split(/\s+/); let line='';
+        for (const word of words) {
+          const test = line ? `${line} ${word}` : word;
+          if (probe.measureText(test).width > contentW && line) { lines.push({text:line,size,bold,gap}); line=word; }
+          else line=test;
+        }
+        lines.push({text:line,size,bold,gap});
+      };
+      add('LAPORAN TRANSAKSI', 38, true, 18);
+      add(storeName, 32, true, 10);
+      add(`Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`, 23, false, 6);
+      if (address) add(address, 21, false, 8);
+      add(`Periode: ${periodLabel} · ${range || '-'}`, 23, true, 22);
+      add(`Jumlah transaksi: ${Number(d.rows?.length)||0}`, 25, true, 8);
+      add(`Total nominal: ${money(d.volume)}`, 25, true, 8);
+      add(`Total biaya admin: ${money(d.totalAdm)}`, 25, true, 8);
+      add(`Total komisi agen: ${money(d.totalCom)}`, 25, true, 18);
+      add('RINCIAN JENIS TRANSAKSI', 27, true, 10);
+      Object.entries(d.groups || {}).forEach(([name,v]) => add(`${name}: ${v.count}x · Nominal ${money(v.amount)} · Admin ${money(v.adminFee)} · Komisi ${money(v.commission)}`, 20, false, 7));
+      add('DAFTAR TRANSAKSI', 27, true, 10);
+      (d.details || []).forEach((t,i) => {
+        const detail = formatTxDetail(t);
+        const total = calcCustomerTotalCost(t);
+        add(`${i+1}. ${t.date || '-'} · ${t.customerName || '-'} · ${t.type || '-'}${detail ? ` · ${detail}` : ''}`, 18, false, 4);
+        add(`   Nominal ${money(t.amount)} + Admin ${money(t.adminFee)} + Komisi ${money(t.commission)} = ${money(total)}`, 17, false, 9);
+      });
+      add('Dokumen ringkasan dari SMART AGENT.', 17, false, 0);
+      const H = 64 + lines.reduce((sum,l)=>sum + l.size*1.45 + l.gap,0) + 42;
+      const canvas = document.createElement('canvas'); canvas.width=W; canvas.height=H;
+      const c=canvas.getContext('2d'); c.fillStyle='#fff'; c.fillRect(0,0,W,H);
+      c.strokeStyle='#0b5da8'; c.lineWidth=5; c.strokeRect(18,18,W-36,H-36);
+      let y=64;
+      for (const l of lines) {
+        c.font=`${l.bold?'bold ':''}${l.size}px Arial, sans-serif`;
+        c.fillStyle=l.bold?'#0b3d68':'#263445'; c.textAlign='left';
+        c.fillText(l.text,pad,y); y += l.size*1.45 + l.gap;
+      }
+      canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Gagal membuat JPEG laporan')), 'image/jpeg', 0.94);
+    } catch (err) { reject(err); }
+  });
+}
+
+async function shareReportJpeg(waPhone, fileName, blob, caption) {
+  try {
+    if (typeof File !== 'undefined' && navigator.share) {
+      const imageFile = new File([blob], fileName, {type:'image/jpeg'});
+      if (!navigator.canShare || navigator.canShare({files:[imageFile]})) {
+        await navigator.share({title:fileName, text:caption, files:[imageFile]});
+        return 'shared_file';
+      }
+    }
+  } catch (err) { if (err?.name === 'AbortError') return 'aborted'; }
+  triggerBlobDownload(blob, fileName);
+  window.open(openWaForText(waPhone, caption), '_blank', 'noopener,noreferrer');
+  return 'opened_link';
+}
+
 async function sendReportViaWa() {
   const target = getSelectedReportTarget();
+  if (!lastReportData) await renderReport();
+  if (!lastReportData) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
+  const blob = await buildReportJpegBlob(lastReportData);
+  const fileName = getReportJpegFileName();
+  const caption = `Laporan transaksi ${lastReportData.start || ''} s.d. ${lastReportData.end || ''} — file JPEG terlampir.`;
   if (target.mode === 'both') {
-    await sendReportToBothWa();
+    const owner = normalizeWaPhone(ownerWaPhone), staff = normalizeWaPhone(staffWaPhone);
+    if (!owner && !staff) { showToast('Isi nomor HP Pemilik dan/atau HP Karyawan terlebih dahulu.', 'warn'); return; }
+    triggerBlobDownload(blob, fileName);
+    if (owner) window.open(openWaForText(owner, caption), '_blank', 'noopener,noreferrer');
+    if (staff) setTimeout(() => window.open(openWaForText(staff, caption), '_blank', 'noopener,noreferrer'), owner ? 500 : 0);
+    showToast(`Laporan JPEG ${fileName} diunduh. Lampirkan gambar JPEG pada chat WhatsApp yang dibuka.`, 'success', 5500);
     return;
   }
-  if (!lastReportData) {
-    await renderReport();
-  }
-  if (!lastReportData) {
-    showToast('Belum ada data laporan untuk dikirim.', 'warn');
-    return;
-  }
-  const blob = buildReportPdfBlob(lastReportData);
-  const fileName = getReportFileName();
-  triggerBlobDownload(blob, fileName);
-  const caption = buildPdfWaCaption(fileName, target.roleLabel);
-  const status = await shareOrOpenPdfOnWa(target.waPhone, fileName, blob, caption);
+  const status = await shareReportJpeg(target.waPhone, fileName, blob, caption);
   if (status === 'aborted') return;
-  if (status === 'shared_file') {
-    showToast(`File PDF "${fileName}" diunduh dan dibagikan ke WhatsApp.`, 'success', 4500);
-    return;
-  }
-  if (!target.waPhone) {
-    showToast(`File PDF "${fileName}" terunduh — pilih kontak tujuan di WhatsApp lalu lampirkan file PDF tersebut.`, 'info', 5500);
-  } else {
-    showToast(`File PDF "${fileName}" terunduh & WhatsApp ${target.roleLabel} (${target.rawPhone}) dibuka — lampirkan file PDF tersebut.`, 'success', 5500);
-  }
+  if (status === 'shared_file') showToast(`Laporan JPEG ${fileName} berhasil dibagikan.`, 'success', 4500);
+  else showToast(`Laporan JPEG ${fileName} diunduh. Lampirkan gambar tersebut pada chat WhatsApp.`, 'info', 5500);
 }
 
-async function sendReportToBothWa() {
-  const ownerNorm = normalizeWaPhone(ownerWaPhone);
-  const staffNorm = normalizeWaPhone(staffWaPhone);
-  if (!ownerNorm && !staffNorm) {
-    showToast('Isi nomor HP Pemilik dan/atau HP Karyawan/Yang Kerja terlebih dahulu.', 'warn', 4500);
-    return;
-  }
-  if (!lastReportData) {
-    await renderReport();
-  }
-  if (!lastReportData) {
-    showToast('Belum ada data laporan untuk dikirim.', 'warn');
-    return;
-  }
-  const blob = buildReportPdfBlob(lastReportData);
-  const fileName = getReportFileName();
-  triggerBlobDownload(blob, fileName);
-
-  if (ownerNorm && staffNorm) {
-    const capOwner = buildPdfWaCaption(fileName, `Pemilik (${ownerWaPhone})`);
-    const capStaff = buildPdfWaCaption(fileName, `Karyawan / Yang Kerja (${staffWaPhone})`);
-    window.open(openWaForText(ownerNorm, capOwner), '_blank', 'noopener,noreferrer');
-    setTimeout(() => {
-      window.open(openWaForText(staffNorm, capStaff), '_blank', 'noopener,noreferrer');
-    }, 500);
-    showToast(`File PDF "${fileName}" terunduh! WhatsApp Pemilik & Karyawan dibuka — lampirkan file PDF di masing-masing chat.`, 'success', 6000);
-  } else if (ownerNorm) {
-    const capOwner = buildPdfWaCaption(fileName, `Pemilik (${ownerWaPhone})`);
-    await shareOrOpenPdfOnWa(ownerNorm, fileName, blob, capOwner);
-    showToast(`File PDF "${fileName}" terunduh & WhatsApp Pemilik (${ownerWaPhone}) dibuka — lampirkan file PDF.`, 'info', 5000);
-  } else {
-    const capStaff = buildPdfWaCaption(fileName, `Karyawan / Yang Kerja (${staffWaPhone})`);
-    await shareOrOpenPdfOnWa(staffNorm, fileName, blob, capStaff);
-    showToast(`File PDF "${fileName}" terunduh & WhatsApp Karyawan/Yang Kerja (${staffWaPhone}) dibuka — lampirkan file PDF.`, 'info', 5000);
-  }
-}
+async function sendReportToBothWa() { return sendReportViaWa(); }
 
 function sanitizePdfText(str) {
   return String(str ?? '')
@@ -2813,7 +2896,25 @@ function handleDelegatedClick(e) {
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
   if (target.closest('#recoveryResetBtn')) { handleRecoveryResetPass(); return; }
   if (target.closest('#resetChecklistBtn')) { resetCompletedCycle(); return; }
-  if (target.closest('#saveBtn')) { save(); return; }
+  if (target.closest('#saveBtn')) {
+    if (cardFormMode !== 'edit') continueToTransactionAfterSave = true;
+    save();
+    return;
+  }
+  if (target.closest('#toggleAgentProfileBtn')) {
+    const collapsed = $('agentProfileFields')?.classList.contains('profile-fields-hidden');
+    if (collapsed) setAgentProfileCollapsed(false, true);
+    else {
+      const p = saveAgentProfileFromForm(values());
+      if (!p.storeName || !p.agent || !p.agentNo || !p.address) {
+        setAgentProfileCollapsed(false, false);
+        showToast('Lengkapi nama toko, nama agen, dan alamat terlebih dahulu.', 'error');
+        return;
+      }
+      showToast('Profil toko & agen tersimpan dan akan dipakai untuk nasabah berikutnya.', 'success');
+    }
+    return;
+  }
   if (target.closest('#printBtn')) { triggerPrint('card'); return; }
   if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
   if (target.closest('#reportPdfDownloadBtn')) { downloadReportPdfOnly(); return; }
@@ -2915,7 +3016,7 @@ function bindEvents() {
   if ($('txCustomer')) {
     $('txCustomer').addEventListener('change', async e => {
       const id = e.target.value;
-      if (id) { await selectActiveCustomerById(id, false, 'edit'); }
+      if (id) { await selectActiveCustomerById(id, false, 'edit'); setAgentProfileCollapsed(true, false); }
       else { resetFormForNextNewCustomer(true); }
     });
   }
@@ -2998,7 +3099,17 @@ async function bootApp() {
     setRightTab('all');
     await initFinance();
     const remainingCards = (await all('cards')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    resetFormForNextNewCustomer(false);
+    let savedProfile = null;
+    try { savedProfile = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
+    if (savedProfile) loadAgentProfile(savedProfile);
+    else if (remainingCards.length > 0) {
+      const latest = remainingCards[0];
+      const legacyProfile = {};
+      ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => { if (latest[k] !== undefined) legacyProfile[k] = latest[k]; });
+      loadAgentProfile(legacyProfile);
+      if (legacyProfile.storeName && legacyProfile.agent) saveAgentProfileFromForm(legacyProfile);
+    }
+    resetFormForNextNewCustomer(true);
     if (remainingCards.length > 0) {
       await fillCustomerOptions(remainingCards[0].id);
     }
