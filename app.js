@@ -844,7 +844,7 @@ function values() {
 }
 
 function setRightTab(tab) {
-  const allowed = ['all', 'cards', 'rates', 'transactions', 'report'];
+  const allowed = ['all', 'cards', 'finance', 'transactions', 'report'];
   activeRightTab = allowed.includes(tab) ? tab : 'all';
   document.querySelectorAll('[data-right-tab]').forEach(btn => {
     const isActive = btn.dataset.rightTab === activeRightTab;
@@ -853,7 +853,7 @@ function setRightTab(tab) {
   });
   const panels = {
     cards: $('savedCardsPanel'),
-    rates: $('commissionPanel'),
+    finance: $('financePanel'),
     transactions: $('transactionPanel'),
     report: $('reportPanel')
   };
@@ -1169,6 +1169,17 @@ async function purgeAllDemoData() {
   }
 }
 
+async function renderFinanceSummary() {
+  const rows = await all('transactions');
+  const totalCommission = rows.reduce((sum, item) => sum + (Number(item.commission) || 0), 0);
+  const totalAdmin = rows.reduce((sum, item) => sum + (Number(item.adminFee) || 0), 0);
+  const totalIncome = totalCommission + totalAdmin;
+  if ($('financeCommission')) $('financeCommission').textContent = money(totalCommission);
+  if ($('financeAdmin')) $('financeAdmin').textContent = money(totalAdmin);
+  if ($('financeIncome')) $('financeIncome').textContent = money(totalIncome);
+  if ($('financeTransactions')) $('financeTransactions').textContent = rows.length.toLocaleString('id-ID');
+}
+
 async function initFinance() {
   const rates = await all('rates');
   const defaults = TX_TYPES.map(type => ({ type, commission: 0, adminFee: 0 }));
@@ -1190,6 +1201,7 @@ async function initFinance() {
   await renderTransactions();
   await renderCustomerHistory();
   await renderReport();
+  await renderFinanceSummary();
 }
 
 async function fillCustomerOptions(preferredId) {
@@ -1247,7 +1259,8 @@ async function saveRates() {
     await put('rates', { type, commission: comMap[type] || 0, adminFee: admMap[type] || 0 });
   }
   await updateSuggestedRates();
-  showToast('Tarif komisi & biaya admin tersimpan.', 'success');
+  await renderFinanceSummary();
+  showToast('Pengaturan tarif berhasil disimpan. Tarif baru berlaku untuk transaksi berikutnya.', 'success');
 }
 
 function calcCustomerTotalCost(item) {
@@ -2582,6 +2595,7 @@ async function renderReport() {
   lastReportWaText = buildReportWaText({ period, anchor, start, end, rows, totalCom, totalAdm, volume, groups, details });
   updateReportPrintHeader();
   updateReportTargetHint();
+  await renderFinanceSummary();
 }
 
 async function exportData() {
