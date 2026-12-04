@@ -419,7 +419,8 @@ function canUseTransactionFeature() {
   if (isAdminUnlockedSession() || isDesktopAdminDevice()) return true;
   const license = getValidBoundLicense();
   if (license && !license.expired) return true;
-  if (license && license.expired) return false;
+  // Langganan kedaluwarsa tetap mengizinkan transaksi dan akses data; hanya penambahan nasabah yang dikunci.
+  if (license && license.expired) return true;
   return getTrialTransactionCount() < TRIAL_TX_LIMIT;
 }
 
@@ -746,7 +747,9 @@ function updateLockUi() {
   const buyerHasLicense = Boolean(boundLic && !licenseExpired);
   const trialCount = getTrialTransactionCount();
   const trialExhausted = !adminAccess && !buyerHasLicense && !licenseExpired && trialCount >= TRIAL_TX_LIMIT;
-  const subscriptionRequired = !adminAccess && (licenseExpired || trialExhausted);
+  // Langganan habis tidak mengunci seluruh aplikasi: data, transaksi, dan laporan tetap dapat diakses.
+  // Pembatasan setelah kedaluwarsa diterapkan khusus saat menambah nasabah baru.
+  const subscriptionRequired = !adminAccess && trialExhausted;
   const firstSetupNeeded = buyerHasLicense && !appPassEnabled && !adminAccess;
   const passwordLocked = appPassEnabled && !isAppUnlocked;
   const shouldLock = !adminAccess && (subscriptionRequired || firstSetupNeeded || passwordLocked);
@@ -1373,6 +1376,12 @@ async function save(options = {}) {
     const isEditing = (cardFormMode === 'edit' && Boolean(currentCardId) && allCards.some(c => c.id === currentCardId));
     const adminAccess = isAdminUnlockedSession() || isDesktopAdminDevice();
     const hasLicense = hasUsableBuyerLicense();
+    const boundLicense = getValidBoundLicense();
+    if (!isEditing && !adminAccess && boundLicense?.expired) {
+      showToast('Masa langganan telah habis. Data dan laporan tetap dapat dibuka, tetapi penambahan nasabah memerlukan perpanjangan.', 'warn', 6500);
+      updateSubscriptionNotice();
+      return;
+    }
     if (!isEditing && !adminAccess && !hasLicense) {
       const registeredCount = getTrialCustomerCount(allCards);
       if (registeredCount >= TRIAL_CUSTOMER_LIMIT) {

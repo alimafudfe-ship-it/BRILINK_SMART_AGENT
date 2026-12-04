@@ -85,50 +85,7 @@
 #appBrandTitle{user-select:none;-webkit-user-select:none}
 
 .subscription-expiry-notice{margin:10px auto 14px;max-width:980px;padding:11px 14px;border:1px solid #e6b85c;border-radius:12px;background:#fff7df;color:#76520b;font-weight:700;line-height:1.45;text-align:center}
-
-/* === SMART AGENT v0.9.5 PRO UI (PC & HP) === */
-:root{--radius-xl:20px;--radius-lg:16px;--radius-md:12px;--radius-sm:9px;--shadow-panel:0 8px 28px rgba(15,23,42,.06);--shadow-card:0 16px 36px rgba(11,49,80,.14)}
-body{line-height:1.45;-webkit-font-smoothing:antialiased}
-.top{position:sticky;top:0;z-index:50;backdrop-filter:blur(10px);box-shadow:0 4px 20px rgba(7,59,112,.16)}
-.wrap{max-width:1280px;margin:20px auto 32px;padding:0 20px;grid-template-columns:minmax(340px,420px) minmax(0,1fr);gap:22px;align-items:start}
-.panel{border-radius:var(--radius-lg);padding:20px;box-shadow:var(--shadow-panel)}
-.nav-bar{padding:12px 16px;gap:12px}
-.tab-group{background:var(--metric-bg);padding:4px;border-radius:var(--radius-md);border:1px solid var(--panel-border);gap:4px}
-.tab-btn{border:0;background:transparent;border-radius:var(--radius-sm);padding:8px 13px;font-weight:700;transition:all .16s ease}
-.tab-btn:hover{background:var(--accent-soft);color:var(--accent-text)}
-.tab-btn.active{background:var(--accent);color:#fff;box-shadow:0 3px 10px rgba(11,93,168,.24)}
-.card{border-radius:var(--radius-xl);box-shadow:var(--shadow-card)}
-.finance-grid{gap:12px;margin:14px 0}
-.metric{border-radius:var(--radius-md);padding:14px;transition:transform .15s ease,box-shadow .15s ease}
-.metric:hover{transform:translateY(-1px);box-shadow:0 4px 12px rgba(15,23,42,.06)}
-.metric strong{font-size:18px;letter-spacing:-.01em}
-.cash-reconcile-box{border-radius:var(--radius-md);padding:14px}
-.cash-item{border-radius:var(--radius-sm);padding:10px 12px}
-.table-wrap{border-radius:var(--radius-md);box-shadow:0 2px 8px rgba(15,23,42,.03)}
-th{font-weight:700;font-size:12px;letter-spacing:.01em}
-tbody tr:hover{background:rgba(11,93,168,.03)}
-.btn{transition:transform .12s ease,filter .15s ease}
-.btn:active{transform:scale(.99)}
-@media(max-width:1024px){
-  .wrap{grid-template-columns:1fr;padding:0 14px;gap:16px}
-  .finance-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
-}
-@media(max-width:600px){
-  .top{position:static;padding:12px 14px}
-  .wrap{padding:0 10px;gap:12px;margin:10px auto 24px}
-  .panel{padding:14px;border-radius:14px}
-  .tab-group{display:flex;flex-wrap:nowrap;overflow-x:auto;-webkit-overflow-scrolling:touch;scrollbar-width:none;width:100%;padding:4px;gap:4px}
-  .tab-group::-webkit-scrollbar{display:none}
-  .tab-btn{flex:0 0 auto;padding:8px 12px;font-size:12.5px;white-space:nowrap;min-height:38px}
-  .btns{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-  .btns .btn:first-child{grid-column:1 / -1}
-  .finance-grid{grid-template-columns:1fr;gap:8px}
-  .metric{display:flex;justify-content:space-between;align-items:center;padding:11px 13px}
-  .metric strong{font-size:15.5px;margin-top:0}
-  .cardhead{padding:15px}
-  .cardbody{padding:15px}
-}
-
+.form-mode-badge{display:none!important}.compact-check{display:none!important}
 </style><meta name="format-detection" content="telephone=no"><meta name="autocomplete" content="off"></head><body>
 <div class="toast-container" id="toastContainer" aria-live="polite"></div>
 <div id="subscriptionExpiryNotice" class="subscription-expiry-notice hidden" role="status" aria-live="polite"></div>
@@ -162,7 +119,7 @@ tbody tr:hover{background:rgba(11,93,168,.03)}
 <div class="row-2"><div class="field"><label for="reportPeriod">Periode laporan</label><select id="reportPeriod"><option value="daily">Harian</option><option value="weekly">Mingguan</option><option value="monthly">Bulanan</option><option value="yearly">Tahunan</option><option value="custom">Rentang Tanggal</option></select></div><div class="field" id="reportAnchorField"><label for="reportDate">Tanggal acuan</label><input type="date" id="reportDate"></div></div><div class="row-2 hidden" id="reportCustomRangeBox"><div class="field"><label for="reportStartDate">Dari tanggal</label><input type="date" id="reportStartDate"></div><div class="field"><label for="reportEndDate">Sampai tanggal</label><input type="date" id="reportEndDate"></div></div><p class="hint" id="reportRange">—</p><div class="finance-grid"><div class="metric"><small>Jumlah transaksi</small><strong id="reportTransactions">0</strong></div><div class="metric"><small>Total nominal</small><strong id="reportVolume">Rp0</strong></div><div class="metric"><small>Total biaya admin</small><strong id="reportAdmin">Rp0</strong></div><div class="metric"><small>Total komisi agen</small><strong id="reportCommission">Rp0</strong></div></div><div class="cash-reconcile-box" id="cashReconcileBox"><div class="cash-head"><strong>Rekap Kas Laci & Tutup Buku Periode</strong><small>Bantu cek selisih uang tunai kasir / karyawan</small></div><div class="cash-grid"><div class="cash-item"><span>Kas Masuk Tunai (Transfer, Setor, Tagihan, Pulsa, E-Wallet + Admin + Komisi)</span><b id="cashInTotal">Rp0</b></div><div class="cash-item"><span>Kas Keluar Tunai (Tarik Tunai ke Nasabah)</span><b id="cashOutTotal">Rp0</b></div><div class="cash-item highlight"><span>Selisih Kas Tunai Bersih di Laci (Masuk − Keluar)</span><b id="cashNetTotal">Rp0</b></div></div></div><h3 style="font-size:14px">Rincian berdasarkan jenis transaksi</h3><div class="table-wrap"><table><thead><tr><th class="col-no">No</th><th>Jenis transaksi</th><th class="num">Jumlah</th><th class="num">Nominal</th><th class="num">Biaya admin</th><th class="num">Komisi agen</th></tr></thead><tbody id="reportByType"><tr><td colspan="6" class="empty">Belum ada transaksi pada periode ini.</td></tr></tbody></table></div><h3 style="font-size:14px;margin-top:18px">Rincian transaksi pada periode</h3><div class="table-wrap"><table><thead><tr><th class="col-no">No</th><th>Tanggal</th><th>Nasabah</th><th>Jenis & Tujuan / Keterangan</th><th class="num">Nominal</th><th class="num">Biaya admin</th><th class="num">Komisi agen</th><th class="num">Total Biaya</th></tr></thead><tbody id="reportDetails"><tr><td colspan="8" class="empty">Belum ada transaksi pada periode ini.</td></tr></tbody></table></div></div>
 <div class="panel"><h2>Penyimpanan & Keamanan Data</h2><div class="syncnote">Data tersimpan langsung di browser/perangkat (IndexedDB) dan tetap dapat diakses saat offline. Gunakan tombol <strong>Ekspor Excel (.CSV)</strong> untuk membuka rekap di Excel/Spreadsheet, atau <strong>Backup JSON</strong> untuk menyalin data ke perangkat lain.</div><div class="btns"><button type="button" class="btn secondary" id="exportBtn">Backup JSON</button><button type="button" class="btn secondary" id="exportExcelBtn">Ekspor Excel (.CSV)</button><label class="btn secondary" for="importInput">Restore JSON</label><input type="file" id="importInput" accept="application/json" class="hidden"></div><div class="guide-box"><div class="sectionhead" style="margin-bottom:6px"><h3 style="font-size:14px;margin:0;color:var(--accent-text)">Panduan Pakai Singkat (Siap Operasional Toko)</h3><button type="button" class="toggle-checklist-btn" id="toggleGuideBtn" aria-expanded="false">Buka Panduan</button></div><div id="guideCollapseBox" class="hidden"><ol class="quickstart-list"><li><strong>1. Isi Profil Toko & Tarif:</strong> Isi Nama Toko, Nama Agen, No. Agen, dan Alamat di panel kiri, lalu atur tarif <em>Komisi Agen</em> & <em>Biaya Admin</em> di tab Komisi.</li><li><strong>2. Daftarkan Nasabah:</strong> Masukkan Nama Nasabah & No. HP lalu klik <em>Simpan &amp; Lanjut Transaksi</em>. Nasabah otomatis tersimpan dan langsung dipilih untuk transaksi pertama. Transaksi berikutnya cukup pilih nasabah yang sama dari daftar.</li><li><strong>3. Catat Transaksi & Bukti Anti-Edit:</strong> Pilih nasabah, jenis layanan, nominal, dan tujuan. Setelah disimpan, bukti transaksi muncul dengan <strong>Kode Unik TRX</strong> dan dapat diunduh/dikirim via WA dalam format <strong>JPEG (Anti-Edit)</strong> atau <strong>PDF</strong>, serta dicetak ke <strong>Struk 58mm</strong> atau <strong>A5</strong>.</li><li><strong>4. Tutup Buku & Kirim Laporan:</strong> Buka tab <em>Laporan</em>, cek <em>Rekap Kas Laci</em>, lalu klik <strong>Unduh Laporan PDF</strong>, <strong>Cetak Laporan</strong>, atau <strong>Kirim Laporan WhatsApp</strong> ke HP Pemilik / Karyawan.</li><li><strong>5. Backup Rutin & Kunci Password:</strong> Gunakan <em>Backup JSON</em> seminggu sekali dan aktifkan <em>Kunci Password</em> agar kasir aman saat ditinggal.</li></ol></div></div>
 <div class="advanced-box"><div class="sectionhead"><h3 style="font-size:14px;margin:0">Keamanan & Password Aplikasi</h3><span class="pass-badge" id="passStatusBadge">Kunci Password: NONAKTIF</span></div><p class="hint">Lindungi layar kasir dengan password, kode pemulihan lupa password, serta kunci otomatis saat diam.</p><div class="row-2"><div class="field"><label for="newPassInput">Password baru</label><input type="password" id="newPassInput" autocomplete="new-password" placeholder="Minimal 4 karakter"></div><div class="field"><label for="confirmPassInput">Ulangi password</label><input type="password" id="confirmPassInput" autocomplete="new-password" placeholder="Ketik ulang password"></div></div><div class="row-2"><div class="field"><label for="recoveryCodeInput">Kode pemulihan (lupa password)</label><input type="text" id="recoveryCodeInput" placeholder="Contoh: nama ibu / kode rahasia"></div><div class="field"><label for="autoLockSelect">Kunci otomatis saat diam</label><select id="autoLockSelect"><option value="0">Nonaktif (kunci manual)</option><option value="5">5 menit tidak aktif</option><option value="15">15 menit tidak aktif</option><option value="30">30 menit tidak aktif</option></select></div></div><div class="btns"><button type="button" class="btn" id="savePassBtn">Simpan / Aktifkan Password</button><button type="button" class="btn secondary hidden" id="lockAppNowBtn">Kunci Sekarang</button><button type="button" class="btn danger hidden" id="removePassBtn">Nonaktifkan Password</button></div><div class="seller-keygen-box"><div class="sectionhead" style="margin-bottom:6px"><h4 style="font-size:13px;margin:0;color:var(--accent-text)">Generator Kode Aktivasi Penjual (1 HP = 1 Kode)</h4><span class="mini-tag">Khusus Admin</span></div><p class="hint" style="margin-bottom:8px">Tempel <strong>ID Perangkat</strong> atau seluruh pesan WhatsApp dari pembeli. Sistem akan mengambil ID BRK-XXXXXXXX secara otomatis. Pilih paket bulanan/tahunan, lalu buat kode aktivasi khusus untuk perangkat tersebut.</p><div class="row-2"><div class="field"><label for="sellerBuyerDeviceInput">ID Perangkat Pembeli</label><input type="text" id="sellerBuyerDeviceInput" placeholder="Tempel ID atau pesan WhatsApp pembeli"></div><div class="field"><label for="sellerPlanSelect">Paket Aktivasi</label><select id="sellerPlanSelect"><option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option><option value="yearly">Paket Tahunan (Rp150.000 · 365 hari)</option></select></div></div><div class="btns"><button type="button" class="btn secondary" id="generateBuyerCodeBtn">Buat Kode Aktivasi 1 HP</button></div><div class="generated-code-out hidden" id="generatedCodeBox"><span>Kode Aktivasi:</span><strong id="generatedCodeText">—</strong><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="copy-rek-btn" id="copyGeneratedCodeBtn">Salin Kode</button><button type="button" class="copy-rek-btn" id="copyBuyerMsgBtn">Salin Pesan WA</button></div></div></div></div></div></div></section></main><footer>SMART AGENT · Aplikasi mandiri untuk pencatatan agen. Bukan aplikasi resmi bank dan tidak meminta PIN, OTP, atau kata sandi perbankan.</footer>
-<script src="app.js?v=0.9.5-pro-ui-pc-hp"></script>
+<script src="app.js?v=0.9.0-activation-on-subscription-only"></script>
 <script>
 setTimeout(function(){
   if(!window.__brilinkEventsBound && 'serviceWorker' in navigator){
