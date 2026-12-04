@@ -1,7 +1,7 @@
 {
   "name": "SMART AGENT",
   "short_name": "SMART AGENT",
-  "description": "Aplikasi Manajemen Agen Perbankan",
+  "description": "Aplikasi manajemen agen perbankan",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
