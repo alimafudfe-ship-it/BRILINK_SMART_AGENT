@@ -64,7 +64,22 @@ const TX_META_CONFIG = {
   'Lainnya': { label1: 'Kategori keperluan', type1: 'text', placeholder1: 'Contoh: Kirim paket / administrasi', label2: 'Nomor referensi / keterangan', placeholder2: 'Nomor referensi / catatan' }
 };
 
-const fields = ['storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
+const fields = ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
+const AGENT_NO_PREFIX = { BRI: 'BRILINK', BNI: 'AGEN46', Mandiri: 'MANDIRI', BSI: 'BSI', BCA: 'BCA', Lainnya: 'AGEN' };
+function syncAgentNumberPrefix(changeExisting = false) {
+  const bank = $('bankIdentity')?.value || 'BRI';
+  const prefix = AGENT_NO_PREFIX[bank] || 'AGEN';
+  const input = $('agentNo');
+  if (!input) return;
+  const oldPrefix = /^(?:BRI|BRILINK|BNI|AGEN46|MANDIRI|BSI|BCA|AGEN)[\s-]*/i;
+  const current = String(input.value || '').trim();
+  input.placeholder = `${prefix}-001`;
+  if (!current) return;
+  if (changeExisting && oldPrefix.test(current)) {
+    const suffix = current.replace(oldPrefix, '').trim();
+    input.value = suffix ? `${prefix}-${suffix}` : `${prefix}-`;
+  }
+}
 const TX_TYPES = ['Transfer', 'Tarik tunai', 'Setor tunai', 'Pembayaran tagihan', 'Pembelian pulsa / token', 'Top up e-wallet', 'Lainnya'];
 const money = n => 'Rp' + (Number(n) || 0).toLocaleString('id-ID');
 
@@ -888,6 +903,7 @@ function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   const nextVals = {
     storeName: keepStoreIdentity ? cur.storeName : '',
     agent: keepStoreIdentity ? cur.agent : '',
+    bankIdentity: keepStoreIdentity ? (cur.bankIdentity || 'BRI') : 'BRI',
     agentNo: keepStoreIdentity ? cur.agentNo : '',
     address: keepStoreIdentity ? cur.address : '',
     customer: '',
@@ -918,9 +934,10 @@ function fill(v, mode) {
     : [];
   fields.forEach(k => {
     const el = $(k);
-    if (el) el.value = v[k] ?? (k === 'count' ? '30' : k === 'theme' ? 'classic' : k === 'reward' ? 'Kumpulkan tanda sesuai ketentuan agen' : k === 'slogan' ? 'Terima kasih telah menjadi nasabah kami' : '');
+    if (el) el.value = v[k] ?? (k === 'bankIdentity' ? 'BRI' : k === 'count' ? '30' : k === 'theme' ? 'classic' : k === 'reward' ? 'Kumpulkan tanda sesuai ketentuan agen' : k === 'slogan' ? 'Terima kasih telah menjadi nasabah kami' : '');
   });
   updateCardFormModeUi();
+  syncAgentNumberPrefix(false);
   render();
   updateChecklistStatus();
   fillCustomerOptions(currentCardId || '');
@@ -2783,6 +2800,7 @@ function bindEvents() {
   if ($('txFilterType')) { $('txFilterType').addEventListener('change', async e => { txTypeFilter = e.target.value || 'ALL'; await renderTransactions(); }); }
   if ($('txFilterDate')) { $('txFilterDate').addEventListener('change', async e => { txDateFilter = e.target.value || ''; await renderTransactions(); }); }
   if ($('compactPrintToggle')) { $('compactPrintToggle').addEventListener('change', applyCompactPrintClass); }
+  if ($('bankIdentity')) { $('bankIdentity').addEventListener('change', () => { syncAgentNumberPrefix(true); render(); }); }
   if ($('importInput')) { $('importInput').addEventListener('change', importData); }
   if ($('unlockForm')) { $('unlockForm').addEventListener('submit', handleUnlockSubmit); }
   document.querySelectorAll('input[name="licensePlan"]').forEach(radio => {
@@ -2867,6 +2885,8 @@ async function bootApp() {
   let savedWs = 'sky';
   try { savedWs = localStorage.getItem('brilink-ws-theme') || 'sky'; } catch (e) {}
   applyWorkspaceTheme(savedWs);
+  if ($('bankIdentity') && !$('bankIdentity').value) $('bankIdentity').value = 'BRI';
+  syncAgentNumberPrefix(false);
   setCardFormExpanded(true);
   setChecklistExpanded(false);
   if ($('txDate') && !$('txDate').value) $('txDate').value = localToday();
