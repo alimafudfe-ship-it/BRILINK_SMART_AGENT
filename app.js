@@ -1233,6 +1233,9 @@ async function updateSuggestedRates() {
   const r = await getRateObj($('txType').value);
   if ($('txCommission')) $('txCommission').value = r.commission;
   if ($('txAdminFee')) $('txAdminFee').value = r.adminFee;
+  if ($('txCommissionDisplay')) $('txCommissionDisplay').textContent = money(r.commission);
+  if ($('txAdminFeeDisplay')) $('txAdminFeeDisplay').textContent = money(r.adminFee);
+  if ($('txRateSummary')) $('txRateSummary').textContent = `Komisi ${money(r.commission)} · Admin ${money(r.adminFee)}`;
 }
 
 async function saveRates() {
@@ -2823,6 +2826,13 @@ function bindEvents() {
       const id = e.target.value;
       if (id) { await selectActiveCustomerById(id, false, 'edit'); }
       else { resetFormForNextNewCustomer(true); }
+    });
+  }
+  if ($('toggleTxRates')) {
+    $('toggleTxRates').addEventListener('click', () => {
+      const expanded = $('toggleTxRates').getAttribute('aria-expanded') === 'true';
+      $('toggleTxRates').setAttribute('aria-expanded', String(!expanded));
+      $('txRateDetails')?.classList.toggle('hidden', expanded);
     });
   }
   if ($('txType')) { $('txType').addEventListener('change', () => { renderTxDynamicFields(); updateSuggestedRates(); }); }
