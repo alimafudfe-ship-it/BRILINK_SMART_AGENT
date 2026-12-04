@@ -1259,9 +1259,6 @@ async function initFinance() {
   if ($('txFilterType')) {
     $('txFilterType').innerHTML = '<option value="ALL">Semua jenis transaksi</option>' + TX_TYPES.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('');
   }
-  if ($('rateRows')) {
-    $('rateRows').innerHTML = (await all('rates')).sort((a, b) => TX_TYPES.indexOf(a.type) - TX_TYPES.indexOf(b.type)).map(r => `<div class="rate-row"><strong class="rate-title">${esc(r.type)}</strong><div class="rate-inputs"><label class="rate-sub"><span>Komisi agen (Rp)</span><input type="number" min="0" step="100" data-rate-com="${esc(r.type)}" value="${Number(r.commission) || 0}" aria-label="Komisi agen ${esc(r.type)}"></label><label class="rate-sub"><span>Biaya admin nasabah (Rp)</span><input type="number" min="0" step="100" data-rate-adm="${esc(r.type)}" value="${Number(r.adminFee) || 0}" aria-label="Biaya admin nasabah ${esc(r.type)}"></label></div></div>`).join('');
-  }
   if ($('txDate')) $('txDate').value = localToday();
   ['cashDate','expenseDate'].forEach(id => { if ($(id)) $(id).value = localToday(); });
   if ($('reportDate')) $('reportDate').value = localToday();
@@ -1323,16 +1320,12 @@ async function updateSuggestedRates() {
 }
 
 async function saveRates() {
-  const comMap = {};
-  const admMap = {};
-  for (const el of document.querySelectorAll('[data-rate-com]')) comMap[el.dataset.rateCom] = Math.max(0, Number(el.value) || 0);
-  for (const el of document.querySelectorAll('[data-rate-adm]')) admMap[el.dataset.rateAdm] = Math.max(0, Number(el.value) || 0);
-  for (const type of TX_TYPES) {
-    await put('rates', { type, commission: comMap[type] || 0, adminFee: admMap[type] || 0 });
-  }
+  const type = $('txType')?.value || 'Transfer';
+  const commission = Math.max(0, Number($('txCommission')?.value) || 0);
+  const adminFee = Math.max(0, Number($('txAdminFee')?.value) || 0);
+  await put('rates', { type, commission, adminFee });
   await updateSuggestedRates();
-  await renderFinanceSummary();
-  showToast('Pengaturan tarif berhasil disimpan. Tarif baru berlaku untuk transaksi berikutnya.', 'success');
+  showToast(`Tarif ${type} berhasil disimpan. Tarif ini hanya berlaku untuk transaksi berikutnya.`, 'success');
 }
 
 function calcCustomerTotalCost(item) {
@@ -2673,7 +2666,7 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.7.5',
+    version: '0.7.6',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
@@ -2831,7 +2824,7 @@ function handleDelegatedClick(e) {
     showToast('Edit dibatalkan. Form kembali ke mode input nasabah baru.', 'info');
     return;
   }
-  if (target.closest('#rateSave')) { saveRates(); return; }
+  if (target.closest('#txRateSave')) { saveRates(); return; }
   if (target.closest('#cashSave')) { addCashbookEntry(); return; }
   if (target.closest('#expenseSave')) { addOperationalExpense(); return; }
   const ledgerDelete = target.closest('[data-ledger-delete]');
