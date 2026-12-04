@@ -10,6 +10,7 @@ const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
 
 let currentCardId = null;
 let cardFormMode = 'new';
+let continueToTransactionAfterSave = false;
 let checkedMarks = [];
 let activeRightTab = 'all';
 let cardSearchQuery = '';
@@ -872,7 +873,7 @@ function updateCardFormModeUi() {
     badge.classList.toggle('edit-mode', isEdit);
   }
   if (saveBtn) {
-    saveBtn.textContent = isEdit ? 'Simpan Perubahan' : 'Simpan Nasabah Baru';
+    saveBtn.textContent = isEdit ? 'Simpan Perubahan' : 'Simpan Nasabah & Lanjut Transaksi';
   }
   if (cancelBtn) {
     cancelBtn.classList.toggle('hidden', !isEdit);
@@ -1111,11 +1112,24 @@ async function save() {
     const item = { ...v, id, checkedMarks: mergedMarks, completedCycles: Number(old?.completedCycles) || 0, isSample: false, updatedAt: Date.now() };
     await put('cards', item);
     const savedName = v.customer;
+    const goToTransaction = !isEditing && continueToTransactionAfterSave;
+    continueToTransactionAfterSave = false;
     resetFormForNextNewCustomer(true);
     await refresh();
     await fillCustomerOptions(id);
-    $('customer')?.focus();
-    showToast(isEditing ? `Perubahan data "${savedName}" disimpan. Form siap input nasabah baru.` : `Data "${savedName}" tersimpan! Form otomatis siap untuk input nasabah baru.`, 'success', 3800);
+    if (goToTransaction) {
+      if ($('txCustomer')) $('txCustomer').value = id;
+      currentCardId = id;
+      await updateActiveCustomerBadge();
+      await renderCustomerHistory();
+      setMobileNav('transactions');
+      document.getElementById('txAmount')?.focus({preventScroll:true});
+      document.getElementById('transactionPanel')?.scrollIntoView({behavior:'smooth',block:'start'});
+      showToast(`Nasabah "${savedName}" tersimpan. Silakan lanjut isi transaksi.`, 'success', 4200);
+    } else {
+      $('customer')?.focus();
+      showToast(isEditing ? `Perubahan data "${savedName}" disimpan.` : `Data "${savedName}" tersimpan.`, 'success', 3800);
+    }
   } catch (err) {
     showToast('Gagal menyimpan kartu: ' + (err?.message || err), 'error', 4500);
   }
@@ -2632,7 +2646,13 @@ function handleDelegatedClick(e) {
   const mobileQuick = target.closest('[data-mobile-quick]');
   if (mobileQuick) {
     const action = mobileQuick.dataset.mobileQuick;
-    if (action === 'customer') { setMobileNav('customers'); setCardFormExpanded(true); document.getElementById('customer')?.focus({preventScroll:true}); }
+    if (action === 'customer' || action === 'customer-transaction') {
+      continueToTransactionAfterSave = action === 'customer-transaction';
+      setMobileNav('customers');
+      setCardFormExpanded(true);
+      document.getElementById('customer')?.focus({preventScroll:true});
+      document.getElementById('cardFormCollapseBox')?.scrollIntoView({behavior:'smooth',block:'start'});
+    }
     else if (action === 'search') { setMobileNav('customers'); document.getElementById('cardSearch')?.focus({preventScroll:true}); }
     else if (action === 'transaction') { setMobileNav('transactions'); document.getElementById('txCustomer')?.focus({preventScroll:true}); }
     else if (action === 'print') { setMobileNav('customers'); document.getElementById('printBtn')?.scrollIntoView({behavior:'smooth',block:'center'}); }
