@@ -898,30 +898,57 @@ function updateCardFormModeUi() {
 }
 
 const AGENT_PROFILE_KEY = 'smart-agent-profile-v076';
-
-function saveAgentProfileFromForm(v = values()) {
+const AGENT_PROFILES_KEY = 'smart-agent-profiles-v078';
+let activeAgentProfileType = 'conventional';
+function getAgentProfileType(bank) { return String(bank || '').toUpperCase() === 'BSI' ? 'syariah' : 'conventional'; }
+function readAgentProfiles() {
+  try { const raw = JSON.parse(localStorage.getItem(AGENT_PROFILES_KEY) || 'null'); if (raw && typeof raw === 'object') return raw; } catch (e) {}
+  let legacy = null; try { legacy = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
+  const migrated = { conventional: null, syariah: null };
+  if (legacy && typeof legacy === 'object') migrated[getAgentProfileType(legacy.bankIdentity)] = { ...legacy };
+  return migrated;
+}
+function currentAgentProfileFromForm(v = values()) {
   const profile = {};
   ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => {
     const fallback = {bankIdentity:'BRI',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'};
     profile[k] = String(v[k] ?? fallback[k] ?? '').trim();
   });
-  try { localStorage.setItem(AGENT_PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
+  return profile;
+}
+function saveAgentProfileFromForm(v = values()) {
+  const profile = currentAgentProfileFromForm(v), profiles = readAgentProfiles();
+  profiles[getAgentProfileType(profile.bankIdentity)] = profile;
+  try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); localStorage.setItem(AGENT_PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
+  activeAgentProfileType = getAgentProfileType(profile.bankIdentity);
   setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
   return profile;
 }
-
 function loadAgentProfile(profile) {
   if (!profile || typeof profile !== 'object') return false;
-  ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => {
-    const el = $(k);
-    if (el && profile[k] !== undefined && profile[k] !== null) el.value = String(profile[k]);
-  });
-  syncAgentNumberPrefix(false);
-  render();
+  ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => { const el = $(k); if (el && profile[k] !== undefined && profile[k] !== null) el.value = String(profile[k]); });
+  activeAgentProfileType = getAgentProfileType(profile.bankIdentity);
+  syncAgentNumberPrefix(false); render();
   setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
   return true;
 }
-
+function switchAgentBankProfile(nextBank) {
+  const nextType = getAgentProfileType(nextBank), profiles = readAgentProfiles();
+  if (nextType !== activeAgentProfileType) {
+    profiles[activeAgentProfileType] = currentAgentProfileFromForm();
+    const target = profiles[nextType];
+    if (target) { target.bankIdentity = nextBank; loadAgentProfile(target); }
+    else loadAgentProfile({ bankIdentity:nextBank, storeName:'', agent:'', agentNo:'', address:'',
+      count:$('count')?.value || '30', theme:$('theme')?.value || 'classic',
+      reward:$('reward')?.value || 'Kumpulkan tanda sesuai ketentuan agen',
+      slogan:$('slogan')?.value || 'Terima kasih telah menjadi nasabah kami' });
+    activeAgentProfileType = nextType;
+  } else {
+    const current = currentAgentProfileFromForm(); current.bankIdentity = nextBank;
+    profiles[nextType] = current; $('bankIdentity').value = nextBank; syncAgentNumberPrefix(true); render();
+  }
+  try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
+}
 function setAgentProfileCollapsed(collapsed, notify = false) {
   $('agentProfileFields')?.classList.toggle('profile-fields-hidden', Boolean(collapsed));
   const btn = $('toggleAgentProfileBtn');
@@ -939,7 +966,7 @@ function setAgentProfileCollapsed(collapsed, notify = false) {
 function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   const cur = values();
   let savedProfile = null;
-  try { savedProfile = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
+  try { const profiles = readAgentProfiles(); savedProfile = profiles[getAgentProfileType(cur.bankIdentity)] || null; } catch (e) {}
   const identity = keepStoreIdentity ? { ...cur, ...(savedProfile || {}) } : cur;
   currentCardId = null;
   cardFormMode = 'new';
@@ -1416,10 +1443,11 @@ function buildReceiptWaText(ctx) {
 }
 
 function buildReceiptHtml(item, card, markResult) {
-  const storeName = ($('storeName')?.value || '').trim() || card.storeName || 'NAMA TOKO';
-  const agentName = ($('agent')?.value || '').trim() || card.agent || '—';
-  const agentNo = ($('agentNo')?.value || '').trim() || card.agentNo || '';
-  const address = ($('address')?.value || '').trim() || card.address || '';
+  const savedIdentity = item.agentIdentity || {};
+  const storeName = savedIdentity.storeName || card.storeName || 'NAMA TOKO';
+  const agentName = savedIdentity.agent || card.agent || '—';
+  const agentNo = savedIdentity.agentNo || card.agentNo || '';
+  const address = savedIdentity.address || card.address || '';
   const phone = card.phone || ($('phone')?.value || '').trim() || '';
   const trxCode = item.trxCode || `TRX-${String(item.date || localToday()).replace(/-/g, '')}-${String(item.id || '').slice(-4).toUpperCase()}`;
   const issuedAt = new Date(item.createdAt || Date.now()).toLocaleString('id-ID');
@@ -1862,7 +1890,8 @@ async function addTransaction() {
     if (currentCardId !== customerId) { fill(card, 'edit'); }
     const detailText = [detailPrimary, detailSecondary].filter(Boolean).join(' · ');
     const trxCode = `TRX-${date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
-    const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, createdAt: Date.now() };
+    const agentIdentity = currentAgentProfileFromForm();
+    const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, agentIdentity: { ...agentIdentity }, createdAt: Date.now() };
     await put('transactions', item);
     const markResult = await autoAdvanceCustomerMark(customerId);
     showReceiptPreview(buildReceiptHtml(item, card, markResult));
@@ -1908,7 +1937,7 @@ async function renderTransactions() {
           const adm = Number(t.adminFee) || 0;
           const com = Number(t.commission) || 0;
           const tot = calcCustomerTotalCost(t);
-          return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det ? `<small class="tx-sub">${esc(det)}</small>` : ''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(adm)}</td><td class="num">${money(com)}</td><td class="num"><b>${money(tot)}</b></td><td><button type="button" class="mini-danger" data-txdel="${t.id}">Hapus</button></td></tr>`;
+          return `<tr><td>${esc(t.date)}</td><td>${esc(t.customerName)}</td><td><strong>${esc(t.type)}</strong>${det ? `<small class="tx-sub">${esc(det)}</small>` : ''}${t.agentIdentity?.agent ? `<small class="tx-sub">Agen: ${esc(t.agentIdentity.agent)} · ${esc(t.agentIdentity.bankIdentity || '')}</small>` : ''}</td><td class="num">${money(t.amount)}</td><td class="num">${money(adm)}</td><td class="num">${money(com)}</td><td class="num"><b>${money(tot)}</b></td><td><button type="button" class="mini-danger" data-txdel="${t.id}">Hapus</button></td></tr>`;
         }).join('')
       : '<tr><td colspan="8" class="empty">Belum ada transaksi yang sesuai filter.</td></tr>';
   }
@@ -2995,7 +3024,7 @@ function bindEvents() {
   if ($('txFilterType')) { $('txFilterType').addEventListener('change', async e => { txTypeFilter = e.target.value || 'ALL'; await renderTransactions(); }); }
   if ($('txFilterDate')) { $('txFilterDate').addEventListener('change', async e => { txDateFilter = e.target.value || ''; await renderTransactions(); }); }
   if ($('compactPrintToggle')) { $('compactPrintToggle').addEventListener('change', applyCompactPrintClass); }
-  if ($('bankIdentity')) { $('bankIdentity').addEventListener('change', () => { syncAgentNumberPrefix(true); render(); }); }
+  if ($('bankIdentity')) { $('bankIdentity').addEventListener('change', e => switchAgentBankProfile(e.target.value)); }
   if ($('importInput')) { $('importInput').addEventListener('change', importData); }
   if ($('unlockForm')) { $('unlockForm').addEventListener('submit', handleUnlockSubmit); }
   document.querySelectorAll('input[name="licensePlan"]').forEach(radio => {
@@ -3099,12 +3128,25 @@ async function bootApp() {
     setRightTab('all');
     await initFinance();
     const remainingCards = (await all('cards')).sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-    let savedProfile = null;
-    try { savedProfile = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
-    if (savedProfile) loadAgentProfile(savedProfile);
-    else if (remainingCards.length > 0) {
-      const latest = remainingCards[0];
-      const legacyProfile = {};
+    const cardById = new Map(remainingCards.map(card => [card.id, card]));
+    const historicalTxs = await all('transactions');
+    for (const tx of historicalTxs) {
+      if (tx && !tx.agentIdentity) {
+        const linkedCard = cardById.get(tx.customerId);
+        if (linkedCard) {
+          const identity = {};
+          ['bankIdentity','storeName','agent','agentNo','address'].forEach(k => { identity[k] = String(linkedCard[k] || ''); });
+          tx.agentIdentity = identity;
+          await put('transactions', tx);
+        }
+      }
+    }
+    const savedProfiles = readAgentProfiles();
+    if (savedProfiles.conventional || savedProfiles.syariah) {
+      loadAgentProfile(savedProfiles.conventional || savedProfiles.syariah);
+      try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(savedProfiles)); } catch (e) {}
+    } else if (remainingCards.length > 0) {
+      const latest = remainingCards[0], legacyProfile = {};
       ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => { if (latest[k] !== undefined) legacyProfile[k] = latest[k]; });
       loadAgentProfile(legacyProfile);
       if (legacyProfile.storeName && legacyProfile.agent) saveAgentProfileFromForm(legacyProfile);
