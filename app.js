@@ -84,7 +84,7 @@ const TX_TYPES = ['Transfer', 'Tarik tunai', 'Setor tunai', 'Pembayaran tagihan'
 const money = n => 'Rp' + (Number(n) || 0).toLocaleString('id-ID');
 
 let db = null;
-const memFallback = { cards: [], transactions: [], rates: [] };
+const memFallback = { cards: [], transactions: [], rates: [], cashbook: [], expenses: [] };
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -768,12 +768,14 @@ function openDB() {
   return new Promise(resolve => {
     if (!window.indexedDB) { resolve(null); return; }
     try {
-      const r = indexedDB.open(DB_NAME, 1);
+      const r = indexedDB.open(DB_NAME, 2);
       r.onupgradeneeded = () => {
         const d = r.result;
         if (!d.objectStoreNames.contains('cards')) d.createObjectStore('cards', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('transactions')) d.createObjectStore('transactions', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('rates')) d.createObjectStore('rates', { keyPath: 'type' });
+        if (!d.objectStoreNames.contains('cashbook')) d.createObjectStore('cashbook', { keyPath: 'id' });
+        if (!d.objectStoreNames.contains('expenses')) d.createObjectStore('expenses', { keyPath: 'id' });
       };
       r.onsuccess = () => { db = r.result; resolve(db); };
       r.onerror = () => { console.warn('IndexedDB fallback:', r.error); db = null; resolve(null); };
@@ -1169,15 +1171,84 @@ async function purgeAllDemoData() {
   }
 }
 
+function getServiceCashFlow(item) {
+  const amount = Number(item.amount) || 0;
+  const fees = (Number(item.adminFee) || 0) + (Number(item.commission) || 0);
+  // Tarik tunai mengeluarkan pokok uang dari kas; setor tunai menerima uang fisik.
+  if (item.type === 'Tarik tunai') return { income: fees, expense: amount };
+  if (item.type === 'Setor tunai') return { income: amount + fees, expense: 0 };
+  // Layanan transfer/tagihan/pulsa/top up: kas menerima dana nasabah lalu
+  // meneruskan pokoknya ke penyedia layanan; pokok bukan pendapatan/laba.
+  return { income: amount + fees, expense: amount };
+}
+
 async function renderFinanceSummary() {
   const rows = await all('transactions');
+  const cashRows = await all('cashbook');
+  const expenses = await all('expenses');
   const totalCommission = rows.reduce((sum, item) => sum + (Number(item.commission) || 0), 0);
   const totalAdmin = rows.reduce((sum, item) => sum + (Number(item.adminFee) || 0), 0);
-  const totalIncome = totalCommission + totalAdmin;
+  const serviceIncome = totalCommission + totalAdmin;
+  const totalOperationalExpense = expenses.reduce((sum, item) => sum + (Number(item.amount) || 0), 0);
+  const profit = serviceIncome - totalOperationalExpense;
+  let serviceCashIn = 0, serviceCashOut = 0;
+  rows.forEach(item => { const f = getServiceCashFlow(item); serviceCashIn += f.income; serviceCashOut += f.expense; });
+  const manualCashIn = cashRows.filter(x => x.direction === 'in').reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const manualCashOut = cashRows.filter(x => x.direction === 'out').reduce((sum, x) => sum + (Number(x.amount) || 0), 0);
+  const cashIn = serviceCashIn + manualCashIn;
+  const cashOut = serviceCashOut + manualCashOut + totalOperationalExpense;
+  const cashBalance = cashIn - cashOut;
   if ($('financeCommission')) $('financeCommission').textContent = money(totalCommission);
   if ($('financeAdmin')) $('financeAdmin').textContent = money(totalAdmin);
-  if ($('financeIncome')) $('financeIncome').textContent = money(totalIncome);
+  if ($('financeIncome')) $('financeIncome').textContent = money(serviceIncome);
   if ($('financeTransactions')) $('financeTransactions').textContent = rows.length.toLocaleString('id-ID');
+  if ($('financeOperationalExpense')) $('financeOperationalExpense').textContent = money(totalOperationalExpense);
+  if ($('financeProfit')) $('financeProfit').textContent = money(profit);
+  if ($('financeCashIn')) $('financeCashIn').textContent = money(cashIn);
+  if ($('financeCashOut')) $('financeCashOut').textContent = money(cashOut);
+  if ($('financeCashBalance')) $('financeCashBalance').textContent = money(cashBalance);
+  await renderCashbookRows();
+}
+
+async function renderCashbookRows() {
+  const txs = await all('transactions');
+  const cash = await all('cashbook');
+  const expenses = await all('expenses');
+  const rows = [];
+  txs.forEach(t => {
+    const f = getServiceCashFlow(t);
+    if (f.income) rows.push({ date:t.date, label:`Layanan ${t.type} · ${t.customerName || 'Nasabah'}`, direction:'in', amount:f.income, source:'Transaksi' });
+    if (f.expense) rows.push({ date:t.date, label:`Pokok ${t.type} · ${t.customerName || 'Nasabah'}`, direction:'out', amount:f.expense, source:'Transaksi' });
+  });
+  cash.forEach(x => rows.push({ ...x, label:x.description, source:'Buku kas', deleteKey:`cashbook:${x.id}` }));
+  expenses.forEach(x => rows.push({ ...x, label:`Biaya: ${x.category} · ${x.description || ''}`, direction:'out', amount:x.amount, source:'Biaya operasional', deleteKey:`expenses:${x.id}` }));
+  rows.sort((a,b) => (b.date || '').localeCompare(a.date || ''));
+  const host = $('cashbookRows');
+  if (host) host.innerHTML = rows.length ? rows.slice(0,100).map(x => `<div class="finance-ledger-row"><span><b>${esc(x.date || '—')} · ${esc(x.label || '')}</b><small>${esc(x.source || '')}</small></span><strong class="${x.direction === 'in' ? 'finance-in' : 'finance-out'}">${x.direction === 'in' ? '+' : '−'}${money(x.amount)}</strong>${x.deleteKey ? `<button type="button" class="btn secondary" style="padding:5px 8px;font-size:11px" data-ledger-delete="${esc(x.deleteKey)}" aria-label="Hapus catatan">Hapus</button>` : ''}</div>`).join('') : '<p class="hint">Belum ada catatan arus kas.</p>';
+}
+
+async function addCashbookEntry() {
+  const date = $('cashDate')?.value || localToday();
+  const direction = $('cashDirection')?.value || 'in';
+  const amount = Number($('cashAmount')?.value);
+  const description = ($('cashDescription')?.value || '').trim();
+  if (!date || !description || !Number.isFinite(amount) || amount <= 0) { showToast('Isi tanggal, keterangan, dan nominal kas yang valid.', 'error'); return; }
+  await put('cashbook', { id:genId('cash'), date, direction, amount, description, createdAt:Date.now() });
+  $('cashAmount').value = ''; $('cashDescription').value = '';
+  await renderFinanceSummary();
+  showToast('Catatan buku kas berhasil disimpan.', 'success');
+}
+
+async function addOperationalExpense() {
+  const date = $('expenseDate')?.value || localToday();
+  const category = $('expenseCategory')?.value || 'Lainnya';
+  const amount = Number($('expenseAmount')?.value);
+  const description = ($('expenseDescription')?.value || '').trim();
+  if (!date || !Number.isFinite(amount) || amount <= 0) { showToast('Isi tanggal dan nominal biaya yang valid.', 'error'); return; }
+  await put('expenses', { id:genId('expense'), date, category, amount, description, createdAt:Date.now() });
+  $('expenseAmount').value = ''; $('expenseDescription').value = '';
+  await renderFinanceSummary();
+  showToast('Biaya operasional berhasil dicatat.', 'success');
 }
 
 async function initFinance() {
@@ -1192,6 +1263,7 @@ async function initFinance() {
     $('rateRows').innerHTML = (await all('rates')).sort((a, b) => TX_TYPES.indexOf(a.type) - TX_TYPES.indexOf(b.type)).map(r => `<div class="rate-row"><strong class="rate-title">${esc(r.type)}</strong><div class="rate-inputs"><label class="rate-sub"><span>Komisi agen (Rp)</span><input type="number" min="0" step="100" data-rate-com="${esc(r.type)}" value="${Number(r.commission) || 0}" aria-label="Komisi agen ${esc(r.type)}"></label><label class="rate-sub"><span>Biaya admin nasabah (Rp)</span><input type="number" min="0" step="100" data-rate-adm="${esc(r.type)}" value="${Number(r.adminFee) || 0}" aria-label="Biaya admin nasabah ${esc(r.type)}"></label></div></div>`).join('');
   }
   if ($('txDate')) $('txDate').value = localToday();
+  ['cashDate','expenseDate'].forEach(id => { if ($(id)) $(id).value = localToday(); });
   if ($('reportDate')) $('reportDate').value = localToday();
   if ($('reportStartDate')) $('reportStartDate').value = localToday();
   if ($('reportEndDate')) $('reportEndDate').value = localToday();
@@ -2601,12 +2673,14 @@ async function renderReport() {
 async function exportData() {
   const payload = {
     app: 'BRILink Smart Agent',
-    version: '0.6.9',
+    version: '0.7.5',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
     cards: await all('cards'),
     transactions: await all('transactions'),
-    rates: await all('rates')
+    rates: await all('rates'),
+    cashbook: await all('cashbook'),
+    expenses: await all('expenses')
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   triggerBlobDownload(blob, `brilink-smart-agent-backup-${localToday()}.json`);
@@ -2646,13 +2720,19 @@ async function importData(e) {
     const incomingCards = Array.isArray(parsed.cards) ? parsed.cards : [];
     const incomingTxs = Array.isArray(parsed.transactions) ? parsed.transactions : [];
     const incomingRates = Array.isArray(parsed.rates) ? parsed.rates : [];
+    const incomingCashbook = Array.isArray(parsed.cashbook) ? parsed.cashbook : [];
+    const incomingExpenses = Array.isArray(parsed.expenses) ? parsed.expenses : [];
     if (!confirm(`Pulihkan ${incomingCards.length} kartu, ${incomingTxs.length} transaksi, dan ${incomingRates.length} tarif dari file backup? Data lama akan diganti.`)) return;
     await clearStore('cards');
     await clearStore('transactions');
     await clearStore('rates');
+    await clearStore('cashbook');
+    await clearStore('expenses');
     for (const c of incomingCards) if (c && c.id) await put('cards', c);
     for (const t of incomingTxs) if (t && t.id) await put('transactions', t);
     for (const r of incomingRates) if (r && r.type) await put('rates', r);
+    for (const x of incomingCashbook) if (x && x.id) await put('cashbook', x);
+    for (const x of incomingExpenses) if (x && x.id) await put('expenses', x);
     if (parsed.teamContacts) {
       ownerWaPhone = String(parsed.teamContacts.ownerWa || '').trim();
       staffWaPhone = String(parsed.teamContacts.staffWa || '').trim();
@@ -2752,6 +2832,10 @@ function handleDelegatedClick(e) {
     return;
   }
   if (target.closest('#rateSave')) { saveRates(); return; }
+  if (target.closest('#cashSave')) { addCashbookEntry(); return; }
+  if (target.closest('#expenseSave')) { addOperationalExpense(); return; }
+  const ledgerDelete = target.closest('[data-ledger-delete]');
+  if (ledgerDelete) { const [kind,id] = ledgerDelete.dataset.ledgerDelete.split(':'); if (['cashbook','expenses'].includes(kind) && id && confirm('Hapus catatan keuangan ini?')) { del(kind,id).then(renderFinanceSummary); } return; }
   if (target.closest('#txSave')) { addTransaction(); return; }
 
   const txDelBtn = target.closest('[data-txdel]');
