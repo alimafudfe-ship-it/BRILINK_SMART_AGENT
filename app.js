@@ -6,17 +6,111 @@ const localToday = () => {
 const TRIAL_MAX_CUSTOMERS = Number.MAX_SAFE_INTEGER;
 const ACTIVATION_WA = '085697834766';
 const DB_NAME = 'brilink-smart-agent-v044';
-const ACTIVE_BANK_STORAGE_KEY = 'smart-agent-active-bank-v079';
-let activeBankId = 'conventional';
-function bankIdFromIdentity(value) { const v = String(value || '').toUpperCase(); if (v.includes('BSI')) return 'syariah'; if (v.includes('BRI') || v.includes('BRILINK')) return 'conventional'; return null; }
-function getActiveBankLabel() { const p = readAgentProfiles(); const profile = p[activeBankId] || {}; return String(profile.bankIdentity || (activeBankId === 'syariah' ? 'BSI' : 'BRI')); }
-function setActiveBankId(value, persist=true) { activeBankId = value === 'syariah' ? 'syariah' : 'conventional'; if (persist) { try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId); } catch(e) {} } }
+const ACTIVE_BANK_STORAGE_KEY = 'smart-agent-active-bank-v081';
+const MULTI_BANK_PROFILES_KEY = 'smart-agent-multi-bank-profiles-v081';
+const LEGACY_AGENT_PROFILE_KEY = 'smart-agent-profile-v076';
+const LEGACY_AGENT_PROFILES_KEY = 'smart-agent-profiles-v078';
+
+const BANK_CATALOG = {
+  conventional: ['BRI / BRILink', 'BNI', 'Bank Mandiri', 'BCA', 'BTN', 'Bank Jatim', 'Bank Jateng', 'Bank lainnya'],
+  syariah: ['BSI', 'Bank syariah lainnya']
+};
+
+let activeBankId = 'bank-bri';
+
+function slugifyBankKey(label) {
+  return 'bank-' + String(label || 'custom').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+}
+function inferBankCategory(bankName) {
+  const v = String(bankName || '').toUpperCase();
+  if (v.includes('SYARIAH') || v.includes('BSI') || v.includes('MUAMALAT')) return 'syariah';
+  return 'conventional';
+}
+function getDefaultMultiBankProfiles() {
+  return {
+    'bank-bri': {
+      id: 'bank-bri',
+      category: 'conventional',
+      bankIdentity: 'BRI / BRILink',
+      bankDisplayName: 'BRI / BRILink',
+      storeName: '',
+      agent: '',
+      agentNo: '',
+      address: '',
+      count: '30',
+      theme: 'classic',
+      reward: 'Kumpulkan tanda sesuai ketentuan agen',
+      slogan: 'Terima kasih telah menjadi nasabah kami',
+      createdAt: Date.now()
+    }
+  };
+}
+function saveAllAgentProfiles(profiles) {
+  try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
+}
+function readAgentProfiles() {
+  try {
+    const raw = JSON.parse(localStorage.getItem(MULTI_BANK_PROFILES_KEY) || 'null');
+    if (raw && typeof raw === 'object' && Object.keys(raw).length > 0) return raw;
+  } catch (e) {}
+  const migrated = {};
+  try {
+    const dual = JSON.parse(localStorage.getItem(LEGACY_AGENT_PROFILES_KEY) || 'null');
+    if (dual && typeof dual === 'object') {
+      if (dual.conventional) migrated['bank-bri'] = { ...dual.conventional, id: 'bank-bri', category: 'conventional', bankIdentity: dual.conventional.bankIdentity || 'BRI / BRILink', bankDisplayName: dual.conventional.bankIdentity || 'BRI / BRILink' };
+      if (dual.syariah) migrated['bank-bsi'] = { ...dual.syariah, id: 'bank-bsi', category: 'syariah', bankIdentity: dual.syariah.bankIdentity || 'BSI', bankDisplayName: dual.syariah.bankIdentity || 'BSI' };
+    }
+  } catch (e) {}
+  if (!Object.keys(migrated).length) {
+    try {
+      const single = JSON.parse(localStorage.getItem(LEGACY_AGENT_PROFILE_KEY) || 'null');
+      if (single && typeof single === 'object') {
+        const cat = inferBankCategory(single.bankIdentity);
+        const id = cat === 'syariah' ? 'bank-bsi' : 'bank-bri';
+        migrated[id] = { ...single, id, category: cat, bankIdentity: single.bankIdentity || (cat === 'syariah' ? 'BSI' : 'BRI / BRILink'), bankDisplayName: single.bankIdentity || (cat === 'syariah' ? 'BSI' : 'BRI / BRILink') };
+      }
+    } catch (e) {}
+  }
+  const finalProfiles = Object.keys(migrated).length ? migrated : getDefaultMultiBankProfiles();
+  saveAllAgentProfiles(finalProfiles);
+  return finalProfiles;
+}
+function getActiveBankProfile() {
+  const profiles = readAgentProfiles();
+  if (profiles[activeBankId]) return profiles[activeBankId];
+  const firstKey = Object.keys(profiles)[0];
+  if (firstKey) { activeBankId = firstKey; return profiles[firstKey]; }
+  const fallback = getDefaultMultiBankProfiles();
+  saveAllAgentProfiles(fallback);
+  activeBankId = 'bank-bri';
+  return fallback['bank-bri'];
+}
+function getActiveBankLabel() {
+  const p = getActiveBankProfile();
+  return String(p.bankDisplayName || p.bankIdentity || 'BRI / BRILink');
+}
+function setActiveBankId(value, persist = true) {
+  const profiles = readAgentProfiles();
+  activeBankId = profiles[value] ? value : (Object.keys(profiles)[0] || 'bank-bri');
+  if (persist) { try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId); } catch (e) {} }
+}
 function recordBankId(name, row) {
   const explicit = row?.bankId;
-  if (explicit === 'conventional' || explicit === 'syariah' || explicit === 'unidentified') return explicit;
-  if (name === 'cards') return bankIdFromIdentity(row?.bankIdentity) || 'unidentified';
-  if (name === 'transactions') return bankIdFromIdentity(row?.agentIdentity?.bankIdentity || row?.bankIdentity) || 'unidentified';
-  if (name === 'cashbook' || name === 'expenses') return bankIdFromIdentity(row?.bankIdentity || row?.agentIdentity?.bankIdentity) || 'unidentified';
+  if (explicit && explicit !== 'unidentified') {
+    if (explicit === 'conventional') return 'bank-bri';
+    if (explicit === 'syariah') return 'bank-bsi';
+    return explicit;
+  }
+  const identityText = row?.agentIdentity?.bankIdentity || row?.bankIdentity || '';
+  if (identityText) {
+    const profiles = readAgentProfiles();
+    const matched = Object.values(profiles).find(p =>
+      String(p.bankIdentity).toLowerCase() === String(identityText).toLowerCase() ||
+      String(p.bankDisplayName).toLowerCase() === String(identityText).toLowerCase()
+    );
+    if (matched) return matched.id;
+    return inferBankCategory(identityText) === 'syariah' ? 'bank-bsi' : 'bank-bri';
+  }
   return 'unidentified';
 }
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
@@ -974,92 +1068,187 @@ function updateCardFormModeUi() {
   }
 }
 
-const AGENT_PROFILE_KEY = 'smart-agent-profile-v076';
-const AGENT_PROFILES_KEY = 'smart-agent-profiles-v078';
-let activeAgentProfileType = 'conventional';
-function getAgentProfileType(bank) { return String(bank || '').toUpperCase() === 'BSI' ? 'syariah' : 'conventional'; }
-function readAgentProfiles() {
-  try { const raw = JSON.parse(localStorage.getItem(AGENT_PROFILES_KEY) || 'null'); if (raw && typeof raw === 'object') return raw; } catch (e) {}
-  let legacy = null; try { legacy = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
-  const migrated = { conventional: null, syariah: null };
-  if (legacy && typeof legacy === 'object') migrated[getAgentProfileType(legacy.bankIdentity)] = { ...legacy };
-  return migrated;
-}
+const AGENT_NO_PREFIX_MULTI = {
+  'BRI / BRILink': 'BRILINK', 'BRI': 'BRILINK', 'BNI': 'AGEN46',
+  'Bank Mandiri': 'MANDIRI', 'Mandiri': 'MANDIRI', 'BCA': 'BCA',
+  'BTN': 'BTN', 'Bank Jatim': 'JATIM', 'Bank Jateng': 'JATENG',
+  'BSI': 'BSI', 'Bank lainnya': 'AGEN', 'Bank syariah lainnya': 'SYARIAH'
+};
 function currentAgentProfileFromForm(v = values()) {
+  const activeProf = getActiveBankProfile();
   const profile = {};
-  ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => {
-    const fallback = {bankIdentity:'BRI',count:'30',theme:'classic',reward:'Kumpulkan tanda sesuai ketentuan agen',slogan:'Terima kasih telah menjadi nasabah kami'};
+  ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'count', 'theme', 'reward', 'slogan'].forEach(k => {
+    const fallback = { bankIdentity: activeProf.bankIdentity || 'BRI / BRILink', count: '30', theme: 'classic', reward: 'Kumpulkan tanda sesuai ketentuan agen', slogan: 'Terima kasih telah menjadi nasabah kami' };
     profile[k] = String(v[k] ?? fallback[k] ?? '').trim();
   });
+  profile.bankDisplayName = activeProf.bankDisplayName || profile.bankIdentity;
   return profile;
 }
 function saveAgentProfileFromForm(v = values()) {
-  const profile = currentAgentProfileFromForm(v), profiles = readAgentProfiles();
-  profiles[getAgentProfileType(profile.bankIdentity)] = profile;
-  try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); localStorage.setItem(AGENT_PROFILE_KEY, JSON.stringify(profile)); } catch (e) {}
-  activeAgentProfileType = getAgentProfileType(profile.bankIdentity);
-  setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
-  return profile;
+  const profiles = readAgentProfiles();
+  const existing = profiles[activeBankId] || getActiveBankProfile();
+  const selectedBank = v.bankIdentity || existing.bankIdentity || 'BRI / BRILink';
+  const displayName = (selectedBank === 'Bank lainnya' || selectedBank === 'Bank syariah lainnya')
+    ? (existing.bankDisplayName && existing.bankDisplayName !== selectedBank ? existing.bankDisplayName : selectedBank)
+    : selectedBank;
+  const updated = {
+    ...existing,
+    id: activeBankId,
+    category: inferBankCategory(selectedBank),
+    bankIdentity: selectedBank,
+    bankDisplayName: displayName,
+    storeName: String(v.storeName || '').trim(),
+    agent: String(v.agent || '').trim(),
+    agentNo: String(v.agentNo || '').trim(),
+    address: String(v.address || '').trim(),
+    count: String(v.count || '30'),
+    theme: String(v.theme || 'classic'),
+    reward: String(v.reward || 'Kumpulkan tanda sesuai ketentuan agen'),
+    slogan: String(v.slogan || 'Terima kasih telah menjadi nasabah kami'),
+    updatedAt: Date.now()
+  };
+  profiles[activeBankId] = updated;
+  saveAllAgentProfiles(profiles);
+  updateActiveBankUi(false);
+  setAgentProfileCollapsed(Boolean(updated.storeName && updated.agent && updated.agentNo && updated.address), false);
+  return updated;
 }
 function loadAgentProfile(profile) {
   if (!profile || typeof profile !== 'object') return false;
-  ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => { const el = $(k); if (el && profile[k] !== undefined && profile[k] !== null) el.value = String(profile[k]); });
-  activeAgentProfileType = getAgentProfileType(profile.bankIdentity);
-  syncAgentNumberPrefix(false); render();
+  ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'count', 'theme', 'reward', 'slogan'].forEach(k => {
+    const el = $(k);
+    if (el && profile[k] !== undefined && profile[k] !== null) el.value = String(profile[k]);
+  });
+  syncAgentNumberPrefix(false);
+  render();
   setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
   return true;
 }
-function switchAgentBankProfile(nextBank) {
-  const nextType = getAgentProfileType(nextBank), profiles = readAgentProfiles();
-  setActiveBankId(nextType);
-  if (nextType !== activeAgentProfileType) {
-    profiles[activeAgentProfileType] = currentAgentProfileFromForm();
-    const target = profiles[nextType];
-    if (target) { target.bankIdentity = nextBank; loadAgentProfile(target); }
-    else loadAgentProfile({ bankIdentity:nextBank, storeName:'', agent:'', agentNo:'', address:'',
-      count:$('count')?.value || '30', theme:$('theme')?.value || 'classic',
-      reward:$('reward')?.value || 'Kumpulkan tanda sesuai ketentuan agen',
-      slogan:$('slogan')?.value || 'Terima kasih telah menjadi nasabah kami' });
-    activeAgentProfileType = nextType;
-  } else {
-    const current = currentAgentProfileFromForm(); current.bankIdentity = nextBank;
-    profiles[nextType] = current; $('bankIdentity').value = nextBank; syncAgentNumberPrefix(true); render();
-  }
-  try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
-}
-async function switchActiveBank(nextBankId) {
-  const next = nextBankId === 'syariah' ? 'syariah' : 'conventional';
-  if (next === activeBankId) { updateActiveBankUi(true); return; }
-  const current = currentAgentProfileFromForm();
+function renderBankSelectorOptions() {
+  const sel = $('activeBankSelect');
+  if (!sel) return;
   const profiles = readAgentProfiles();
-  profiles[activeBankId] = current;
-  try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); } catch(e) {}
-  setActiveBankId(next);
-  const target = profiles[next];
-  const defaultBank = next === 'syariah' ? 'BSI' : 'BRI';
-  loadAgentProfile(target || { bankIdentity:defaultBank, storeName:'', agent:'', agentNo:'', address:'',
-    count:'30', theme:'classic', reward:'Kumpulkan tanda sesuai ketentuan agen', slogan:'Terima kasih telah menjadi nasabah kami' });
-  currentCardId = null;
-  cardFormMode = 'new';
-  resetFormForNextNewCustomer(true);
-  updateActiveBankUi(true);
-  await refresh();
-  await fillCustomerOptions('');
-  await renderTransactions();
-  await renderReport();
-  await renderFinanceSummary();
-  showToast(`Bank aktif sekarang ${getActiveBankLabel()}. Data bank sebelumnya tetap tersimpan terpisah.`, 'success', 4200);
+  const conv = Object.values(profiles).filter(p => p.category !== 'syariah');
+  const syar = Object.values(profiles).filter(p => p.category === 'syariah');
+  let html = '';
+  if (conv.length) {
+    html += `<optgroup label="BANK KONVENSIONAL">` + conv.map(p => `<option value="${esc(p.id)}">${esc(p.bankDisplayName || p.bankIdentity)}${p.storeName ? ` — ${esc(p.storeName)}` : ''}</option>`).join('') + `</optgroup>`;
+  }
+  if (syar.length) {
+    html += `<optgroup label="BANK SYARIAH">` + syar.map(p => `<option value="${esc(p.id)}">${esc(p.bankDisplayName || p.bankIdentity)}${p.storeName ? ` — ${esc(p.storeName)}` : ''}</option>`).join('') + `</optgroup>`;
+  }
+  sel.innerHTML = html;
+  sel.value = activeBankId;
 }
-function updateActiveBankUi(showPopup=false) {
+function updateActiveBankUi(showPopup = false) {
+  renderBankSelectorOptions();
+  const profile = getActiveBankProfile();
   const label = getActiveBankLabel();
+  const catText = profile.category === 'syariah' ? 'BANK SYARIAH' : 'BANK KONVENSIONAL';
   if ($('activeBankLabel')) $('activeBankLabel').textContent = label;
+  if ($('activeBankCategoryBadge')) $('activeBankCategoryBadge').textContent = catText;
   if ($('activeBankSelect')) $('activeBankSelect').value = activeBankId;
-  if ($('bankWelcomeText')) $('bankWelcomeText').textContent = `ANDA SEDANG MENJADI AGEN BANK ${label}`;
+  if ($('bankWelcomeText')) $('bankWelcomeText').textContent = `ANDA SEDANG MENJADI AGEN ${label.toUpperCase()}`;
+  const totalProfiles = Object.keys(readAgentProfiles()).length;
+  if ($('deleteActiveBankBtn')) {
+    $('deleteActiveBankBtn').disabled = totalProfiles <= 1;
+    $('deleteActiveBankBtn').title = totalProfiles <= 1 ? 'Minimal harus ada 1 profil bank aktif' : `Hapus profil ${label}`;
+  }
   if (showPopup && $('bankWelcomePopup')) {
     $('bankWelcomePopup').classList.remove('hidden');
     clearTimeout(window.__bankWelcomeTimer);
     window.__bankWelcomeTimer = setTimeout(() => $('bankWelcomePopup')?.classList.add('hidden'), 3600);
   }
+}
+async function switchActiveBank(nextBankId, showPopup = true) {
+  const profiles = readAgentProfiles();
+  if (!profiles[nextBankId]) return;
+  if (profiles[activeBankId]) {
+    const curForm = values();
+    profiles[activeBankId] = {
+      ...profiles[activeBankId],
+      storeName: curForm.storeName || profiles[activeBankId].storeName,
+      agent: curForm.agent || profiles[activeBankId].agent,
+      agentNo: curForm.agentNo || profiles[activeBankId].agentNo,
+      address: curForm.address || profiles[activeBankId].address,
+      count: curForm.count || profiles[activeBankId].count,
+      theme: curForm.theme || profiles[activeBankId].theme,
+      reward: curForm.reward || profiles[activeBankId].reward,
+      slogan: curForm.slogan || profiles[activeBankId].slogan
+    };
+    saveAllAgentProfiles(profiles);
+  }
+  setActiveBankId(nextBankId, true);
+  loadAgentProfile(getActiveBankProfile());
+  currentCardId = null;
+  cardFormMode = 'new';
+  resetFormForNextNewCustomer(true);
+  updateActiveBankUi(showPopup);
+  await refresh();
+  await fillCustomerOptions('');
+  await renderTransactions();
+  await renderReport();
+  await renderFinanceSummary();
+  showToast(`Bank aktif: ${getActiveBankLabel()}. Seluruh data terpisah & mandiri.`, 'success', 4000);
+}
+function populateAddBankModalPresets() {
+  const cat = $('newBankCategory')?.value || 'conventional';
+  const presetSel = $('newBankPreset');
+  if (!presetSel) return;
+  const list = BANK_CATALOG[cat] || BANK_CATALOG.conventional;
+  presetSel.innerHTML = list.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
+  toggleCustomBankNameInput();
+}
+function toggleCustomBankNameInput() {
+  const val = $('newBankPreset')?.value || '';
+  const isOther = val === 'Bank lainnya' || val === 'Bank syariah lainnya';
+  $('newBankCustomNameField')?.classList.toggle('hidden', !isOther);
+}
+async function createNewBankProfile() {
+  const category = $('newBankCategory')?.value === 'syariah' ? 'syariah' : 'conventional';
+  const preset = $('newBankPreset')?.value || 'BRI / BRILink';
+  const isOther = preset === 'Bank lainnya' || preset === 'Bank syariah lainnya';
+  const customName = ($('newBankCustomName')?.value || '').trim();
+  if (isOther && !customName) { showToast('Masukkan nama bank kustom terlebih dahulu.', 'error'); return; }
+  const displayName = isOther ? customName : preset;
+  const profiles = readAgentProfiles();
+  const baseSlug = slugifyBankKey(displayName);
+  const newId = profiles[baseSlug] ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
+  const cur = getActiveBankProfile();
+  profiles[newId] = {
+    id: newId,
+    category,
+    bankIdentity: preset,
+    bankDisplayName: displayName,
+    storeName: ($('newBankStoreName')?.value || cur.storeName || '').trim(),
+    agent: ($('newBankAgentName')?.value || cur.agent || '').trim(),
+    agentNo: ($('newBankAgentNo')?.value || '').trim(),
+    address: ($('newBankAddress')?.value || cur.address || '').trim(),
+    count: '30',
+    theme: category === 'syariah' ? 'modern' : 'classic',
+    reward: 'Kumpulkan tanda sesuai ketentuan agen',
+    slogan: 'Terima kasih telah menjadi nasabah kami',
+    createdAt: Date.now()
+  };
+  saveAllAgentProfiles(profiles);
+  $('addBankModal')?.classList.add('hidden');
+  await switchActiveBank(newId, true);
+  showToast(`Profil bank "${displayName}" berhasil ditambahkan!`, 'success', 4200);
+}
+async function deleteActiveBankProfile() {
+  const profiles = readAgentProfiles();
+  if (Object.keys(profiles).length <= 1) { showToast('Minimal harus tersisa 1 profil bank.', 'warn'); return; }
+  const target = profiles[activeBankId];
+  const label = target?.bankDisplayName || target?.bankIdentity || activeBankId;
+  if (!confirm(`Hapus profil bank "${label}" beserta seluruh data nasabah, transaksi, kas, dan tarif milik bank ini? Profil bank lainnya tetap aman.`)) return;
+  for (const storeName of ['cards', 'transactions', 'rates', 'cashbook', 'expenses']) {
+    const rows = await all(storeName);
+    for (const r of rows) await del(storeName, storeName === 'rates' ? r.type : r.id);
+  }
+  delete profiles[activeBankId];
+  saveAllAgentProfiles(profiles);
+  await switchActiveBank(Object.keys(profiles)[0], true);
+  showToast(`Profil bank "${label}" telah dihapus.`, 'info', 4000);
 }
 function setAgentProfileCollapsed(collapsed, notify = false) {
   $('agentProfileFields')?.classList.toggle('profile-fields-hidden', Boolean(collapsed));
@@ -1078,7 +1267,7 @@ function setAgentProfileCollapsed(collapsed, notify = false) {
 function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   const cur = values();
   let savedProfile = null;
-  try { const profiles = readAgentProfiles(); savedProfile = profiles[getAgentProfileType(cur.bankIdentity)] || null; } catch (e) {}
+try { savedProfile = getActiveBankProfile(); } catch (e) {}
   const identity = keepStoreIdentity ? { ...cur, ...(savedProfile || {}) } : cur;
   currentCardId = null;
   cardFormMode = 'new';
@@ -3142,8 +3331,44 @@ function bindEvents() {
   if ($('txFilterType')) { $('txFilterType').addEventListener('change', async e => { txTypeFilter = e.target.value || 'ALL'; await renderTransactions(); }); }
   if ($('txFilterDate')) { $('txFilterDate').addEventListener('change', async e => { txDateFilter = e.target.value || ''; await renderTransactions(); }); }
   if ($('compactPrintToggle')) { $('compactPrintToggle').addEventListener('change', applyCompactPrintClass); }
-  if ($('bankIdentity')) { $('bankIdentity').addEventListener('change', e => { switchActiveBank(getAgentProfileType(e.target.value)); }); }
-  if ($('switchBankBtn')) $('switchBankBtn').addEventListener('click', () => switchActiveBank($('activeBankSelect')?.value));
+if ($('bankIdentity')) {
+    $('bankIdentity').addEventListener('change', async e => {
+      const chosen = e.target.value;
+      const profiles = readAgentProfiles();
+      const existing = Object.values(profiles).find(p => p.bankIdentity === chosen || p.bankDisplayName === chosen);
+      if (existing) {
+        await switchActiveBank(existing.id, true);
+      } else {
+        const baseSlug = slugifyBankKey(chosen);
+        const newId = profiles[baseSlug] ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
+        const cur = getActiveBankProfile();
+        profiles[newId] = {
+          id: newId,
+          category: inferBankCategory(chosen),
+          bankIdentity: chosen,
+          bankDisplayName: chosen,
+          storeName: cur.storeName || '',
+          agent: cur.agent || '',
+          agentNo: '',
+          address: cur.address || '',
+          count: cur.count || '30',
+          theme: inferBankCategory(chosen) === 'syariah' ? 'modern' : 'classic',
+          reward: cur.reward || 'Kumpulkan tanda sesuai ketentuan agen',
+          slogan: cur.slogan || 'Terima kasih telah menjadi nasabah kami',
+          createdAt: Date.now()
+        };
+        saveAllAgentProfiles(profiles);
+        await switchActiveBank(newId, true);
+      }
+    });
+  }
+  if ($('switchBankBtn')) $('switchBankBtn').addEventListener('click', () => switchActiveBank($('activeBankSelect')?.value, true));
+  if ($('openAddBankModalBtn')) $('openAddBankModalBtn').addEventListener('click', () => { populateAddBankModalPresets(); $('addBankModal')?.classList.remove('hidden'); });
+  if ($('cancelAddBankBtn')) $('cancelAddBankBtn').addEventListener('click', () => $('addBankModal')?.classList.add('hidden'));
+  if ($('confirmAddBankBtn')) $('confirmAddBankBtn').addEventListener('click', createNewBankProfile);
+  if ($('deleteActiveBankBtn')) $('deleteActiveBankBtn').addEventListener('click', deleteActiveBankProfile);
+  if ($('newBankCategory')) $('newBankCategory').addEventListener('change', populateAddBankModalPresets);
+  if ($('newBankPreset')) $('newBankPreset').addEventListener('change', toggleCustomBankNameInput);
   if ($('closeBankWelcome')) $('closeBankWelcome').addEventListener('click', () => $('bankWelcomePopup')?.classList.add('hidden'));
   if ($('importInput')) { $('importInput').addEventListener('change', importData); }
   if ($('unlockForm')) { $('unlockForm').addEventListener('submit', handleUnlockSubmit); }
@@ -3228,14 +3453,31 @@ async function bootApp() {
   if (appBooted) return;
   appBooted = true;
   bindEvents();
-  try {
+try {
+    const profiles = readAgentProfiles();
     const savedActiveBank = localStorage.getItem(ACTIVE_BANK_STORAGE_KEY);
-    if (savedActiveBank) setActiveBankId(savedActiveBank, false);
-    else {
-      let legacyProfile = null; try { legacyProfile = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch(e) {}
-      setActiveBankId(legacyProfile ? bankIdFromIdentity(legacyProfile.bankIdentity) : 'conventional', false);
+    if (savedActiveBank && profiles[savedActiveBank]) {
+      setActiveBankId(savedActiveBank, false);
+    } else {
+      let legacyProfile = null;
+      try { legacyProfile = JSON.parse(localStorage.getItem(LEGACY_AGENT_PROFILE_KEY) || 'null'); } catch (e) {}
+      if (legacyProfile && legacyProfile.bankIdentity) {
+        const matched = Object.values(profiles).find(
+          p => String(p.bankIdentity).toLowerCase() === String(legacyProfile.bankIdentity).toLowerCase() ||
+               String(p.bankDisplayName).toLowerCase() === String(legacyProfile.bankIdentity).toLowerCase()
+        );
+        if (matched) {
+          setActiveBankId(matched.id, false);
+        } else {
+          setActiveBankId(inferBankCategory(legacyProfile.bankIdentity) === 'syariah' ? 'bank-bsi' : 'bank-bri', false);
+        }
+      } else {
+        setActiveBankId(Object.keys(profiles)[0] || 'bank-bri', false);
+      }
     }
-  } catch(e) { setActiveBankId('conventional', false); }
+  } catch (e) {
+    setActiveBankId('bank-bri', false);
+  }
   loadTeamContacts();
   loadTrialLockState();
   loadPassConfig();
