@@ -6,6 +6,12 @@ const localToday = () => {
 const TRIAL_MAX_CUSTOMERS = Number.MAX_SAFE_INTEGER;
 const ACTIVATION_WA = '085697834766';
 const DB_NAME = 'brilink-smart-agent-v044';
+const ACTIVE_BANK_STORAGE_KEY = 'smart-agent-active-bank-v079';
+let activeBankId = 'conventional';
+function bankIdFromIdentity(value) { return String(value || '').toUpperCase().includes('BSI') ? 'syariah' : 'conventional'; }
+function getActiveBankLabel() { const p = readAgentProfiles(); const profile = p[activeBankId] || {}; return String(profile.bankIdentity || (activeBankId === 'syariah' ? 'BSI' : 'BRI')); }
+function setActiveBankId(value, persist=true) { activeBankId = value === 'syariah' ? 'syariah' : 'conventional'; if (persist) { try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId); } catch(e) {} } }
+function recordBankId(name, row) { if (row && row.bankId) return row.bankId; if (name === 'cards') return bankIdFromIdentity(row?.bankIdentity); if (name === 'transactions') return bankIdFromIdentity(row?.agentIdentity?.bankIdentity || row?.bankIdentity); return 'conventional'; }
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
 
 let currentCardId = null;
@@ -768,12 +774,26 @@ function openDB() {
   return new Promise(resolve => {
     if (!window.indexedDB) { resolve(null); return; }
     try {
-      const r = indexedDB.open(DB_NAME, 2);
-      r.onupgradeneeded = () => {
-        const d = r.result;
+      const r = indexedDB.open(DB_NAME, 3);
+      r.onupgradeneeded = event => {
+        const d = r.result, tx = r.transaction;
         if (!d.objectStoreNames.contains('cards')) d.createObjectStore('cards', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('transactions')) d.createObjectStore('transactions', { keyPath: 'id' });
-        if (!d.objectStoreNames.contains('rates')) d.createObjectStore('rates', { keyPath: 'type' });
+        if (d.objectStoreNames.contains('rates') && event.oldVersion < 3) {
+          const oldRates = tx.objectStore('rates');
+          const migratedRates = [];
+          oldRates.openCursor().onsuccess = e => {
+            const c = e.target.result;
+            if (c) { migratedRates.push(c.value); c.continue(); }
+            else {
+              d.deleteObjectStore('rates');
+              const fresh = d.createObjectStore('rates', { keyPath: 'id' });
+              let legacyBank = 'conventional';
+              try { const lp = JSON.parse(localStorage.getItem('smart-agent-profile-v076') || 'null'); if (String(lp?.bankIdentity || '').toUpperCase().includes('BSI')) legacyBank = 'syariah'; } catch(e) {}
+              migratedRates.forEach(v => fresh.put({ ...v, bankId:legacyBank, id:`${legacyBank}:${v.type}` }));
+            }
+          };
+        } else if (!d.objectStoreNames.contains('rates')) d.createObjectStore('rates', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('cashbook')) d.createObjectStore('cashbook', { keyPath: 'id' });
         if (!d.objectStoreNames.contains('expenses')) d.createObjectStore('expenses', { keyPath: 'id' });
       };
@@ -798,42 +818,89 @@ function req(r) {
   });
 }
 
-async function all(name) {
-  if (!db) return memFallback[name].slice();
-  try { return await req(store(name).getAll()); } catch (e) { db = null; return memFallback[name].slice(); }
+async function all(name, options = {}) {
+  const rows = !db ? memFallback[name].slice() : await (async()=>{ try { return await req(store(name).getAll()); } catch(e) { db=null; return memFallback[name].slice(); } })();
+  if (options.allBanks) return rows;
+  return rows.filter(row => recordBankId(name, row) === activeBankId);
 }
 
 async function getOne(name, key) {
-  if (!db) {
-    const pk = name === 'rates' ? 'type' : 'id';
-    return memFallback[name].find(x => x[pk] === key) || null;
-  }
-  try { return await req(store(name).get(key)); } catch (e) {
-    db = null;
-    const pk = name === 'rates' ? 'type' : 'id';
-    return memFallback[name].find(x => x[pk] === key) || null;
-  }
+  const pk = name === 'rates' ? 'id' : 'id';
+  const actualKey = name === 'rates' ? `${activeBankId}:${key}` : key;
+  let found;
+  if (!db) found = memFallback[name].find(x => x[pk] === actualKey || (name === 'rates' && x.type === key && recordBankId(name,x) === activeBankId)) || null;
+  else { try { found = await req(store(name).get(actualKey)); } catch(e) { db=null; found = memFallback[name].find(x => x[pk] === actualKey) || null; } }
+  return found && recordBankId(name, found) === activeBankId ? found : null;
 }
 
-async function put(name, v) {
-  const pk = name === 'rates' ? 'type' : 'id';
+async function put(name, value) {
+  const v = { ...value, bankId: activeBankId };
+  if (name === 'rates') v.id = `${activeBankId}:${v.type}`;
+  if (name === 'transactions' && !v.agentIdentity) v.agentIdentity = currentAgentProfileFromForm();
+  const pk = 'id';
   const idx = memFallback[name].findIndex(x => x[pk] === v[pk]);
   if (idx >= 0) memFallback[name][idx] = v; else memFallback[name].push(v);
   if (!db) return v[pk];
-  try { return await req(store(name, 'readwrite').put(v)); } catch (e) { db = null; return v[pk]; }
+  try { return await req(store(name, 'readwrite').put(v)); } catch(e) { db=null; return v[pk]; }
 }
 
 async function del(name, id) {
-  const pk = name === 'rates' ? 'type' : 'id';
-  memFallback[name] = memFallback[name].filter(x => x[pk] !== id);
+  const actualKey = name === 'rates' ? `${activeBankId}:${id}` : id;
+  memFallback[name] = memFallback[name].filter(x => x.id !== actualKey && !(name === 'rates' && x.type === id && recordBankId(name,x) === activeBankId));
   if (!db) return;
-  try { await req(store(name, 'readwrite').delete(id)); } catch (e) { db = null; }
+  try { await req(store(name, 'readwrite').delete(actualKey)); } catch(e) { db=null; }
 }
 
 async function clearStore(name) {
-  memFallback[name] = [];
+  const rows = await all(name);
+  for (const row of rows) await del(name, name === 'rates' ? row.type : row.id);
+}
+
+async function migrateLegacyBankScopes() {
   if (!db) return;
-  try { await req(store(name, 'readwrite').clear()); } catch (e) { db = null; }
+  const rawCards = await req(store('cards').getAll()).catch(()=>[]);
+  const cardMap = new Map(rawCards.map(c => [c.id, c]));
+  for (const c of rawCards) {
+    const expected = c.bankId || bankIdFromIdentity(c.bankIdentity);
+    if (c.bankId !== expected) await putRaw('cards', { ...c, bankId:expected });
+  }
+  const rawTxs = await req(store('transactions').getAll()).catch(()=>[]);
+  for (const t of rawTxs) {
+    const linked = cardMap.get(t.customerId);
+    const identity = t.agentIdentity || (linked ? {
+      bankIdentity: linked.bankIdentity || (linked.bankId === 'syariah' ? 'BSI' : 'BRI'),
+      storeName: linked.storeName || '', agent: linked.agent || '', agentNo: linked.agentNo || '', address: linked.address || ''
+    } : null);
+    const expected = t.bankId || (identity ? bankIdFromIdentity(identity.bankIdentity) : (linked?.bankId || 'conventional'));
+    const next = { ...t, bankId:expected };
+    if (!next.agentIdentity && identity) next.agentIdentity = identity;
+    if (JSON.stringify(next) !== JSON.stringify(t)) await putRaw('transactions', next);
+  }
+  let legacyBank = 'conventional';
+  try { const lp = JSON.parse(localStorage.getItem('smart-agent-profile-v076') || 'null'); if (String(lp?.bankIdentity || '').toUpperCase().includes('BSI')) legacyBank = 'syariah'; } catch(e) {}
+  for (const name of ['cashbook','expenses']) {
+    const rows = await req(store(name).getAll()).catch(()=>[]);
+    for (const row of rows) if (!row.bankId) await putRaw(name, { ...row, bankId:legacyBank });
+  }
+  const rates = await req(store('rates').getAll()).catch(()=>[]);
+  for (const rate of rates) {
+    const expected = rate.bankId || 'conventional';
+    const id = rate.id || `${expected}:${rate.type}`;
+    if (rate.bankId !== expected || rate.id !== id) await putRaw('rates', { ...rate, bankId:expected, id });
+  }
+}
+
+async function putRaw(name, value) {
+  const inferredBank = ['rates','cashbook','expenses'].includes(name) ? activeBankId : recordBankId(name, value);
+  const v = { ...value, bankId: value.bankId || inferredBank };
+  if (name === 'rates' && !v.id) v.id = `${v.bankId}:${v.type}`;
+  const idx = memFallback[name].findIndex(x => x.id === v.id);
+  if (idx >= 0) memFallback[name][idx] = v; else memFallback[name].push(v);
+  if (db) { try { await req(store(name,'readwrite').put(v)); } catch(e) { db=null; } }
+}
+async function delRaw(name, id) {
+  memFallback[name] = memFallback[name].filter(x => x.id !== id);
+  if (db) { try { await req(store(name,'readwrite').delete(id)); } catch(e) { db=null; } }
 }
 
 function values() {
@@ -934,6 +1001,7 @@ function loadAgentProfile(profile) {
 }
 function switchAgentBankProfile(nextBank) {
   const nextType = getAgentProfileType(nextBank), profiles = readAgentProfiles();
+  setActiveBankId(nextType);
   if (nextType !== activeAgentProfileType) {
     profiles[activeAgentProfileType] = currentAgentProfileFromForm();
     const target = profiles[nextType];
@@ -948,6 +1016,40 @@ function switchAgentBankProfile(nextBank) {
     profiles[nextType] = current; $('bankIdentity').value = nextBank; syncAgentNumberPrefix(true); render();
   }
   try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
+}
+async function switchActiveBank(nextBankId) {
+  const next = nextBankId === 'syariah' ? 'syariah' : 'conventional';
+  if (next === activeBankId) { updateActiveBankUi(true); return; }
+  const current = currentAgentProfileFromForm();
+  const profiles = readAgentProfiles();
+  profiles[activeBankId] = current;
+  try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(profiles)); } catch(e) {}
+  setActiveBankId(next);
+  const target = profiles[next];
+  const defaultBank = next === 'syariah' ? 'BSI' : 'BRI';
+  loadAgentProfile(target || { bankIdentity:defaultBank, storeName:'', agent:'', agentNo:'', address:'',
+    count:'30', theme:'classic', reward:'Kumpulkan tanda sesuai ketentuan agen', slogan:'Terima kasih telah menjadi nasabah kami' });
+  currentCardId = null;
+  cardFormMode = 'new';
+  resetFormForNextNewCustomer(true);
+  updateActiveBankUi(true);
+  await refresh();
+  await fillCustomerOptions('');
+  await renderTransactions();
+  await renderReport();
+  await renderFinanceSummary();
+  showToast(`Bank aktif sekarang ${getActiveBankLabel()}. Data bank sebelumnya tetap tersimpan terpisah.`, 'success', 4200);
+}
+function updateActiveBankUi(showPopup=false) {
+  const label = getActiveBankLabel();
+  if ($('activeBankLabel')) $('activeBankLabel').textContent = label;
+  if ($('activeBankSelect')) $('activeBankSelect').value = activeBankId;
+  if ($('bankWelcomeText')) $('bankWelcomeText').textContent = `ANDA SEDANG MENJADI AGEN BANK ${label}`;
+  if (showPopup && $('bankWelcomePopup')) {
+    $('bankWelcomePopup').classList.remove('hidden');
+    clearTimeout(window.__bankWelcomeTimer);
+    window.__bankWelcomeTimer = setTimeout(() => $('bankWelcomePopup')?.classList.add('hidden'), 3600);
+  }
 }
 function setAgentProfileCollapsed(collapsed, notify = false) {
   $('agentProfileFields')?.classList.toggle('profile-fields-hidden', Boolean(collapsed));
@@ -1457,7 +1559,7 @@ function buildReceiptHtml(item, card, markResult) {
   const adm = Number(item.adminFee) || 0;
   const com = Number(item.commission) || 0;
   const totalBiaya = amt + adm + com;
-  return `<div class="receipt-box"><div class="receipt-head"><strong>${esc(storeName)}</strong><small>Agen: ${esc(agentName)}${agentNo ? ` (${esc(agentNo)})` : ''}</small>${address ? `<small>${esc(address)}</small>` : ''}<small>Bukti Catatan Transaksi · ${esc(item.date)}</small><small>Kode: <b>${esc(trxCode)}</b> · ${esc(issuedAt)}</small></div><div class="receipt-rows"><div><span>Nasabah</span><b>${esc(item.customerName || '—')}</b></div><div><span>Jenis</span><b>${esc(item.type)}</b></div>${det ? `<div><span>Tujuan / Ket.</span><b>${esc(det)}</b></div>` : ''}<div><span>Nominal</span><b>${money(amt)}</b></div><div><span>Biaya Admin</span><b>${money(adm)}</b></div><div><span>Komisi Agen</span><b>${money(com)}</b></div><div class="receipt-total"><span>Total Biaya</span><b>${money(totalBiaya)}</b></div><div><span>Progres Kartu</span><b>${markResult ? `${markResult.total}/${markResult.max}` : '—'}</b></div></div><p class="receipt-foot">Dokumen catatan transaksi agen (bukan struk resmi bank).</p></div>`;
+  return `<div class="receipt-box"><div class="receipt-head"><strong>${esc(storeName)}</strong><small>Agen: ${esc(agentName)}${agentNo ? ` (${esc(agentNo)})` : ''}</small>${address ? `<small>${esc(address)}</small>` : ''}${savedIdentity.bankIdentity ? `<small>Bank: ${esc(savedIdentity.bankIdentity)}</small>` : ''}<small>Bukti Catatan Transaksi · ${esc(item.date)}</small><small>Kode: <b>${esc(trxCode)}</b> · ${esc(issuedAt)}</small></div><div class="receipt-rows"><div><span>Nasabah</span><b>${esc(item.customerName || '—')}</b></div><div><span>Jenis</span><b>${esc(item.type)}</b></div>${det ? `<div><span>Tujuan / Ket.</span><b>${esc(det)}</b></div>` : ''}<div><span>Nominal</span><b>${money(amt)}</b></div><div><span>Biaya Admin</span><b>${money(adm)}</b></div><div><span>Komisi Agen</span><b>${money(com)}</b></div><div class="receipt-total"><span>Total Biaya</span><b>${money(totalBiaya)}</b></div><div><span>Progres Kartu</span><b>${markResult ? `${markResult.total}/${markResult.max}` : '—'}</b></div></div><p class="receipt-foot">Dokumen catatan transaksi agen (bukan struk resmi bank).</p></div>`;
 }
 
 function getReceiptFileName(ctx, ext = 'jpg') {
@@ -1891,7 +1993,7 @@ async function addTransaction() {
     const detailText = [detailPrimary, detailSecondary].filter(Boolean).join(' · ');
     const trxCode = `TRX-${date.replace(/-/g, '')}-${Math.random().toString(36).slice(2, 6).toUpperCase()}`;
     const agentIdentity = currentAgentProfileFromForm();
-    const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, agentIdentity: { ...agentIdentity }, createdAt: Date.now() };
+    const item = { id: genId('tx'), trxCode, customerId, customerName: card.customer || '', type, detailPrimary, detailSecondary, detailText, date, amount, adminFee, commission, agentIdentity: { ...agentIdentity }, bankId: activeBankId, createdAt: Date.now() };
     await put('transactions', item);
     const markResult = await autoAdvanceCustomerMark(customerId);
     showReceiptPreview(buildReceiptHtml(item, card, markResult));
@@ -2777,15 +2879,17 @@ async function renderReport() {
 
 async function exportData() {
   const payload = {
-    app: 'BRILink Smart Agent',
-    version: '0.7.6',
+    app: 'SMART AGENT',
+    version: '0.7.9',
     exportedAt: new Date().toISOString(),
     teamContacts: { ownerWa: ownerWaPhone, staffWa: staffWaPhone, defaultMode: reportRecipientMode },
-    cards: await all('cards'),
-    transactions: await all('transactions'),
-    rates: await all('rates'),
-    cashbook: await all('cashbook'),
-    expenses: await all('expenses')
+    cards: await all('cards', {allBanks:true}),
+    transactions: await all('transactions', {allBanks:true}),
+    rates: await all('rates', {allBanks:true}),
+    cashbook: await all('cashbook', {allBanks:true}),
+    expenses: await all('expenses', {allBanks:true}),
+    agentProfiles: readAgentProfiles(),
+    activeBankId
   };
   const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
   triggerBlobDownload(blob, `brilink-smart-agent-backup-${localToday()}.json`);
@@ -2828,16 +2932,20 @@ async function importData(e) {
     const incomingCashbook = Array.isArray(parsed.cashbook) ? parsed.cashbook : [];
     const incomingExpenses = Array.isArray(parsed.expenses) ? parsed.expenses : [];
     if (!confirm(`Pulihkan ${incomingCards.length} kartu, ${incomingTxs.length} transaksi, dan ${incomingRates.length} tarif dari file backup? Data lama akan diganti.`)) return;
-    await clearStore('cards');
-    await clearStore('transactions');
-    await clearStore('rates');
-    await clearStore('cashbook');
-    await clearStore('expenses');
-    for (const c of incomingCards) if (c && c.id) await put('cards', c);
-    for (const t of incomingTxs) if (t && t.id) await put('transactions', t);
-    for (const r of incomingRates) if (r && r.type) await put('rates', r);
-    for (const x of incomingCashbook) if (x && x.id) await put('cashbook', x);
-    for (const x of incomingExpenses) if (x && x.id) await put('expenses', x);
+    for (const name of ['cards','transactions','rates','cashbook','expenses']) {
+      const existing = await all(name, {allBanks:true});
+      for (const row of existing) await delRaw(name, name === 'rates' ? row.id : row.id);
+    }
+    for (const c of incomingCards) if (c && c.id) await putRaw('cards', c);
+    for (const t of incomingTxs) if (t && t.id) await putRaw('transactions', t);
+    for (const r of incomingRates) if (r && r.type) await putRaw('rates', { ...r, id:r.id || `${r.bankId || activeBankId}:${r.type}`, bankId:r.bankId || activeBankId });
+    for (const x of incomingCashbook) if (x && x.id) await putRaw('cashbook', x);
+    for (const x of incomingExpenses) if (x && x.id) await putRaw('expenses', x);
+    await migrateLegacyBankScopes();
+    if (parsed.agentProfiles) { try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(parsed.agentProfiles)); } catch(e) {} }
+    if (parsed.activeBankId) setActiveBankId(parsed.activeBankId);
+    if (parsed.agentProfiles) loadAgentProfile(parsed.agentProfiles[activeBankId] || {bankIdentity: activeBankId === 'syariah' ? 'BSI' : 'BRI'});
+    updateActiveBankUi(false);
     if (parsed.teamContacts) {
       ownerWaPhone = String(parsed.teamContacts.ownerWa || '').trim();
       staffWaPhone = String(parsed.teamContacts.staffWa || '').trim();
@@ -3024,7 +3132,9 @@ function bindEvents() {
   if ($('txFilterType')) { $('txFilterType').addEventListener('change', async e => { txTypeFilter = e.target.value || 'ALL'; await renderTransactions(); }); }
   if ($('txFilterDate')) { $('txFilterDate').addEventListener('change', async e => { txDateFilter = e.target.value || ''; await renderTransactions(); }); }
   if ($('compactPrintToggle')) { $('compactPrintToggle').addEventListener('change', applyCompactPrintClass); }
-  if ($('bankIdentity')) { $('bankIdentity').addEventListener('change', e => switchAgentBankProfile(e.target.value)); }
+  if ($('bankIdentity')) { $('bankIdentity').addEventListener('change', e => { switchAgentBankProfile(e.target.value); updateActiveBankUi(true); refresh(); }); }
+  if ($('switchBankBtn')) $('switchBankBtn').addEventListener('click', () => switchActiveBank($('activeBankSelect')?.value));
+  if ($('closeBankWelcome')) $('closeBankWelcome').addEventListener('click', () => $('bankWelcomePopup')?.classList.add('hidden'));
   if ($('importInput')) { $('importInput').addEventListener('change', importData); }
   if ($('unlockForm')) { $('unlockForm').addEventListener('submit', handleUnlockSubmit); }
   document.querySelectorAll('input[name="licensePlan"]').forEach(radio => {
@@ -3108,6 +3218,14 @@ async function bootApp() {
   if (appBooted) return;
   appBooted = true;
   bindEvents();
+  try {
+    const savedActiveBank = localStorage.getItem(ACTIVE_BANK_STORAGE_KEY);
+    if (savedActiveBank) setActiveBankId(savedActiveBank, false);
+    else {
+      let legacyProfile = null; try { legacyProfile = JSON.parse(localStorage.getItem(AGENT_PROFILE_KEY) || 'null'); } catch(e) {}
+      setActiveBankId(legacyProfile ? bankIdFromIdentity(legacyProfile.bankIdentity) : 'conventional', false);
+    }
+  } catch(e) { setActiveBankId('conventional', false); }
   loadTeamContacts();
   loadTrialLockState();
   loadPassConfig();
@@ -3124,6 +3242,7 @@ async function bootApp() {
   checkRealConnection();
   try {
     await openDB();
+    await migrateLegacyBankScopes();
     await purgeAllDemoData();
     setRightTab('all');
     await initFinance();
@@ -3143,7 +3262,7 @@ async function bootApp() {
     }
     const savedProfiles = readAgentProfiles();
     if (savedProfiles.conventional || savedProfiles.syariah) {
-      loadAgentProfile(savedProfiles.conventional || savedProfiles.syariah);
+      loadAgentProfile(savedProfiles[activeBankId] || (activeBankId === 'syariah' ? {bankIdentity:'BSI'} : {bankIdentity:'BRI'}));
       try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(savedProfiles)); } catch (e) {}
     } else if (remainingCards.length > 0) {
       const latest = remainingCards[0], legacyProfile = {};
@@ -3156,6 +3275,7 @@ async function bootApp() {
       await fillCustomerOptions(remainingCards[0].id);
     }
     await refresh();
+    updateActiveBankUi(true);
   } catch (err) {
     console.error('Boot error:', err);
     showToast('Terjadi kendala saat memuat data: ' + (err?.message || err), 'error', 5000);
