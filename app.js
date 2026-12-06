@@ -1504,9 +1504,57 @@ async function resetCompletedCycle() {
   await put('cards', card);
   render();
   updateChecklistStatus();
-  await refresh();
+await refresh();
   await fillCustomerOptions(card.id);
   showToast(`Siklus baru dimulai untuk ${card.customer || 'nasabah'} (siklus selesai: ${card.completedCycles}x).`, 'success', 4200);
+}
+
+async function claimRewardAndStartNewCycle() {
+  if (!currentCardId) {
+    showToast('Pilih atau simpan kartu nasabah terlebih dahulu.', 'warn');
+    return;
+  }
+  const card = await getOne('cards', currentCardId);
+  if (!card) {
+    showToast('Data kartu nasabah tidak ditemukan.', 'error');
+    return;
+  }
+  const v = values();
+  const max = Number(v.count || card.count || 30);
+  if (checkedMarks.length < max) {
+    showToast(`Checklist belum penuh (${checkedMarks.length}/${max} transaksi).`, 'warn');
+    return;
+  }
+
+  const rewardText = (v.reward || card.reward || '').trim() || 'sesuai ketentuan agen';
+  const customerName = (v.customer || card.customer || '').trim() || 'nasabah';
+  const confirmed = confirm(
+    `Serahkan reward "${rewardText}" kepada ${customerName} (${checkedMarks.length}/${max} transaksi) dan mulai checklist baru dari 0?`
+  );
+  if (!confirmed) return;
+
+  const prevClaims = Array.isArray(card.rewardClaims) ? card.rewardClaims.slice() : [];
+  prevClaims.unshift({
+    claimedAt: new Date().toISOString(),
+    cycleNumber: (Number(card.completedCycles) || 0) + 1,
+    completedMarks: checkedMarks.length,
+    targetCount: max,
+    reward: rewardText
+  });
+
+  checkedMarks = [];
+  card.checkedMarks = [];
+  card.completedCycles = (Number(card.completedCycles) || 0) + 1;
+  card.rewardClaims = prevClaims;
+  card.updatedAt = Date.now();
+
+  await put('cards', card);
+  render();
+  updateChecklistStatus();
+  await refresh();
+  await fillCustomerOptions(card.id);
+  await renderCustomerHistory();
+  showToast(`Reward "${rewardText}" diserahkan ke ${customerName}. Checklist mulai baru (0/${max}).`, 'success', 4500);
 }
 
 async function autoAdvanceCustomerMark(customerId) {
