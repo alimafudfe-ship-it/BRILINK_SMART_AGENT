@@ -3402,7 +3402,8 @@ function handleDelegatedClick(e) {
   if (target.closest('#sendPaymentProofWaBtn')) { sendPaymentProofToAdminWa(); return; }
   if (target.closest('#toggleRecoveryBtn')) { $('recoveryResetBox')?.classList.toggle('hidden'); return; }
   if (target.closest('#recoveryResetBtn')) { handleRecoveryResetPass(); return; }
-  if (target.closest('#resetChecklistBtn')) { resetCompletedCycle(); return; }
+ if (target.closest('#resetChecklistBtn')) { resetCompletedCycle(); return; }
+  if (target.closest('#claimRewardNewCycleBtn')) { claimRewardAndStartNewCycle(); return; }
   if (target.closest('#saveBtn')) {
     if (cardFormMode !== 'edit') continueToTransactionAfterSave = true;
     save();
