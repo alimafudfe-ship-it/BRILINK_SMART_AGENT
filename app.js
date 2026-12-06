@@ -154,6 +154,16 @@ function getActiveBankLabel() {
   const p = getActiveBankProfile();
   return String(p.bankDisplayName || p.bankIdentity || 'BRI / BRILink');
 }
+
+function getCardFooterBrandLabel() {
+  const label = getActiveBankLabel().trim();
+  const up = label.toUpperCase();
+  if (!label || up === 'BRI' || up === 'BRILINK' || up === 'BRI / BRILINK') {
+    return 'BRILINK SMART AGENT';
+  }
+  const cleanBank = label.replace(/\s*AGEN.*$/i, '').trim().toUpperCase();
+  return `${cleanBank} SMART AGENT`;
+}
 function setActiveBankId(value, persist = true) {
   const profiles = readAgentProfiles();
   activeBankId = profiles[value] ? value : (Object.keys(profiles)[0] || 'bank-bri');
@@ -1430,6 +1440,7 @@ function render() {
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
   if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
   if ($('vAgentNo')) $('vAgentNo').textContent = v.agentNo || '—';
+  if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
   if ($('vPhone')) $('vPhone').textContent = v.phone || '—';
   if ($('vCycleTarget')) $('vCycleTarget').textContent = `${checkedMarks.length} / ${max} Transaksi`;
   if ($('vReward')) $('vReward').textContent = v.reward;
