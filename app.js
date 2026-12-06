@@ -1030,6 +1030,18 @@ async function clearStore(name) {
   for (const row of rows) await del(name, name === 'rates' ? row.type : row.id);
 }
 
+function bankIdFromIdentity(rawBank) {
+  const txt = String(rawBank || '').trim();
+  if (!txt) return 'unidentified';
+  const profiles = readAgentProfiles();
+  const matched = Object.values(profiles).find(
+    p => String(p.bankIdentity || '').toLowerCase() === txt.toLowerCase() ||
+         String(p.bankDisplayName || '').toLowerCase() === txt.toLowerCase()
+  );
+  if (matched) return matched.id;
+  return inferBankCategory(txt) === 'syariah' ? 'bank-bsi' : 'bank-bri';
+}
+
 async function migrateLegacyBankScopes() {
   if (!db) return;
   const rawCards = await req(store('cards').getAll()).catch(()=>[]);
