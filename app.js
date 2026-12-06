@@ -1450,11 +1450,15 @@ const rewardDetail = (v.reward || '').trim() || 'sesuai ketentuan agen';
   const customerName = (v.customer || '').trim() || 'nasabah';
   const fullRewardNotice = `🎁 Bukti checklist penuh (${checkedMarks.length}/${max} transaksi)! Reward "${rewardDetail}" siap diserahkan ke ${customerName}.`;
 
-  if ($('rewardClaimBanner')) {
-    $('rewardClaimBanner').classList.toggle('hidden', !(currentCardId && isFull));
+if ($('rewardClaimBanner')) {
+    $('rewardClaimBanner').classList.toggle('hidden', !isFull);
     if ($('rewardClaimText')) {
       $('rewardClaimText').textContent = fullRewardNotice;
     }
+  }
+  if ($('claimRewardNewCycleBtn')) {
+    $('claimRewardNewCycleBtn').classList.toggle('hidden', !isFull);
+    $('claimRewardNewCycleBtn').disabled = !isFull;
   }
   if ($('vReward')) {
     $('vReward').textContent = isFull
