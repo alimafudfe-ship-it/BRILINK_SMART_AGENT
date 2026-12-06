@@ -3545,12 +3545,31 @@ if ($('bankIdentity')) {
           slogan: cur.slogan || 'Terima kasih telah menjadi nasabah kami',
           createdAt: Date.now()
         };
-        saveAllAgentProfiles(profiles);
+saveAllAgentProfiles(profiles);
         await switchActiveBank(newId, true);
       }
     });
   }
-  if ($('switchBankBtn')) $('switchBankBtn').addEventListener('click', () => switchActiveBank($('activeBankSelect')?.value, true));
+  $('switchBankBtn')?.addEventListener('click', () => {
+    renderBankSelectorOptions();
+    const sel = $('activeBankSelect');
+    if (!sel) return;
+    const willOpen = sel.classList.contains('hidden');
+    sel.classList.toggle('hidden', !willOpen);
+    if (willOpen) {
+      sel.focus();
+      try {
+        if (typeof sel.showPicker === 'function') sel.showPicker();
+      } catch (e) {}
+    }
+  });
+  $('activeBankSelect')?.addEventListener('change', async e => {
+    const chosenId = e.target.value;
+    e.target.classList.add('hidden');
+    if (chosenId && chosenId !== activeBankId) {
+      await switchActiveBank(chosenId, true);
+    }
+  });
   if ($('openAddBankModalBtn')) $('openAddBankModalBtn').addEventListener('click', () => { populateAddBankModalPresets(); $('addBankModal')?.classList.remove('hidden'); });
   if ($('cancelAddBankBtn')) $('cancelAddBankBtn').addEventListener('click', () => $('addBankModal')?.classList.add('hidden'));
   if ($('confirmAddBankBtn')) $('confirmAddBankBtn').addEventListener('click', createNewBankProfile);
