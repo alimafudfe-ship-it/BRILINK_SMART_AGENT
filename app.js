@@ -1446,11 +1446,20 @@ function render() {
   if ($('vReward')) $('vReward').textContent = v.reward;
   if ($('vSlogan')) $('vSlogan').textContent = v.slogan;
   if ($('card')) $('card').className = 'card ' + (v.theme === 'classic' ? '' : v.theme);
+const rewardDetail = (v.reward || '').trim() || 'sesuai ketentuan agen';
+  const customerName = (v.customer || '').trim() || 'nasabah';
+  const fullRewardNotice = `🎁 Bukti checklist penuh (${checkedMarks.length}/${max} transaksi)! Reward "${rewardDetail}" siap diserahkan ke ${customerName}.`;
+
   if ($('rewardClaimBanner')) {
     $('rewardClaimBanner').classList.toggle('hidden', !(currentCardId && isFull));
     if ($('rewardClaimText')) {
-      $('rewardClaimText').textContent = `🎁 Target tercapai (${max}/${max} transaksi)! Reward "${v.reward || 'sesuai ketentuan agen'}" siap diserahkan ke ${v.customer || 'nasabah'}.`;
+      $('rewardClaimText').textContent = fullRewardNotice;
     }
+  }
+  if ($('vReward')) {
+    $('vReward').textContent = isFull
+      ? `${rewardDetail} • Bukti checklist penuh (${checkedMarks.length}/${max}) — Siap diserahkan`
+      : rewardDetail;
   }
   if ($('marks')) {
     $('marks').innerHTML = Array.from({ length: max }, (_, i) => {
