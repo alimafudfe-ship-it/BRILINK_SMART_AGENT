@@ -3550,24 +3550,93 @@ saveAllAgentProfiles(profiles);
       }
     });
   }
-  $('switchBankBtn')?.addEventListener('click', () => {
-    renderBankSelectorOptions();
-    const sel = $('activeBankSelect');
-    if (!sel) return;
-    const willOpen = sel.classList.contains('hidden');
-    sel.classList.toggle('hidden', !willOpen);
-    if (willOpen) {
-      sel.focus();
-      try {
-        if (typeof sel.showPicker === 'function') sel.showPicker();
-      } catch (e) {}
+function openQuickSwitchBankModal() {
+    const modal = $('quickSwitchBankModal');
+    const listEl = $('quickSwitchBankList');
+    if (!modal || !listEl) return;
+
+    const profiles = readAgentProfiles();
+    const savedList = Object.values(profiles);
+    const savedNamesLower = new Set(
+      savedList.map(p => String(p.bankDisplayName || p.bankIdentity || '').trim().toLowerCase())
+    );
+
+    const catalogItems = [];
+    Object.entries(BANK_CATALOG).forEach(([cat, banks]) => {
+      banks.forEach(bankName => {
+        if (bankName === 'Bank lainnya' || bankName === 'Bank syariah lainnya') return;
+        if (!savedNamesLower.has(bankName.toLowerCase())) {
+          catalogItems.push({ cat, bankName });
+        }
+      });
+    });
+
+    let html = `<div style="font-size:11px;font-weight:800;color:var(--accent-text);letter-spacing:.05em">PROFIL BANK TERSIMPAN</div>`;
+    html += savedList.map(p => {
+      const isCurrent = p.id === activeBankId;
+      const label = p.bankDisplayName || p.bankIdentity;
+      const sub = [p.category === 'syariah' ? 'Syariah' : 'Konvensional', p.storeName].filter(Boolean).join(' · ');
+      return `<button type="button" class="btn ${isCurrent ? '' : 'secondary'}" data-quick-bank-id="${esc(p.id)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%">
+        <span><strong>${esc(label)}</strong><br><small style="opacity:.85;font-weight:500">${esc(sub)}</small></span>
+        <span style="font-size:11px;font-weight:800">${isCurrent ? '✓ AKTIF' : 'PILIH →'}</span>
+      </button>`;
+    }).join('');
+
+    if (catalogItems.length) {
+      html += `<div style="font-size:11px;font-weight:800;color:#64748b;letter-spacing:.05em;margin-top:8px">BANK LAINNYA (KLIK UNTUK LANGSUNG BUAT &amp; AKTIFKAN)</div>`;
+      html += catalogItems.map(item => `
+        <button type="button" class="btn secondary" data-quick-bank-new="${esc(item.bankName)}" data-quick-bank-cat="${esc(item.cat)}" style="display:flex;justify-content:space-between;align-items:center;text-align:left;width:100%">
+          <span><strong>${esc(item.bankName)}</strong><br><small style="opacity:.8;font-weight:500">${item.cat === 'syariah' ? 'Bank Syariah' : 'Bank Konvensional'}</small></span>
+          <span style="font-size:11px;font-weight:700">+ AKTIFKAN</span>
+        </button>
+      `).join('');
     }
+
+    listEl.innerHTML = html;
+    modal.classList.remove('hidden');
+  }
+
+  $('switchBankBtn')?.addEventListener('click', openQuickSwitchBankModal);
+  $('closeQuickSwitchBankBtn')?.addEventListener('click', () => $('quickSwitchBankModal')?.classList.add('hidden'));
+  $('quickSwitchBankModal')?.addEventListener('click', e => {
+    if (e.target === $('quickSwitchBankModal')) $('quickSwitchBankModal')?.classList.add('hidden');
   });
-  $('activeBankSelect')?.addEventListener('change', async e => {
-    const chosenId = e.target.value;
-    e.target.classList.add('hidden');
-    if (chosenId && chosenId !== activeBankId) {
-      await switchActiveBank(chosenId, true);
+  $('quickSwitchBankList')?.addEventListener('click', async e => {
+    const existingBtn = e.target.closest('[data-quick-bank-id]');
+    if (existingBtn) {
+      const targetId = existingBtn.dataset.quickBankId;
+      $('quickSwitchBankModal')?.classList.add('hidden');
+      if (targetId && targetId !== activeBankId) {
+        await switchActiveBank(targetId, true);
+      }
+      return;
+    }
+    const newBtn = e.target.closest('[data-quick-bank-new]');
+    if (newBtn) {
+      const bankName = newBtn.dataset.quickBankNew;
+      const cat = newBtn.dataset.quickBankCat === 'syariah' ? 'syariah' : 'conventional';
+      const profiles = readAgentProfiles();
+      const baseSlug = slugifyBankKey(bankName);
+      const newId = profiles[baseSlug] ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
+      const cur = getActiveBankProfile();
+      profiles[newId] = {
+        id: newId,
+        category: cat,
+        bankIdentity: bankName,
+        bankDisplayName: bankName,
+        storeName: cur.storeName || '',
+        agent: cur.agent || '',
+        agentNo: '',
+        address: cur.address || '',
+        count: cur.count || '30',
+        theme: cat === 'syariah' ? 'modern' : 'classic',
+        reward: cur.reward || 'Kumpulkan tanda sesuai ketentuan agen',
+        slogan: cur.slogan || 'Terima kasih telah menjadi nasabah kami',
+        createdAt: Date.now()
+      };
+      saveAllAgentProfiles(profiles);
+      $('quickSwitchBankModal')?.classList.add('hidden');
+      await switchActiveBank(newId, true);
     }
   });
   if ($('openAddBankModalBtn')) $('openAddBankModalBtn').addEventListener('click', () => { populateAddBankModalPresets(); $('addBankModal')?.classList.remove('hidden'); });

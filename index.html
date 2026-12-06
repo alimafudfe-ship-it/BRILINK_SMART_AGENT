@@ -114,6 +114,17 @@
   </div>
 </div>
 
+<div class="lock-overlay hidden" id="quickSwitchBankModal" role="dialog" aria-modal="true" aria-labelledby="quickSwitchBankTitle">
+  <div class="lock-card" style="max-width:460px">
+    <h2 id="quickSwitchBankTitle">Pilih Bank Aktif</h2>
+    <p class="hint">Klik salah satu bank di bawah ini untuk langsung berpindah &amp; menyimpan perubahan otomatis.</p>
+    <div id="quickSwitchBankList" style="display:grid;gap:8px;margin:12px 0;max-height:55vh;overflow-y:auto"></div>
+    <div class="btns">
+      <button type="button" class="btn secondary" id="closeQuickSwitchBankBtn">Tutup</button>
+    </div>
+  </div>
+</div>
+
 <div class="lock-overlay hidden" id="addBankModal" role="dialog" aria-modal="true" aria-labelledby="addBankModalTitle">
   <div class="lock-card" style="max-width:440px">
     <h2 id="addBankModalTitle">Tambah Profil Bank Baru</h2>
