@@ -3475,7 +3475,28 @@ function handleDelegatedClick(e) {
 
   if (target.closest('#toggleCardFormBtn')) { setCardFormExpanded(!cardFormExpanded); return; }
   if (target.closest('#toggleChecklistBtn')) { setChecklistExpanded(!checklistExpanded); return; }
-  if (target.closest('#clearCardSearch')) { cardSearchQuery = ''; if ($('cardSearch')) $('cardSearch').value = ''; refresh(); return; }
+  if (target.closest('#clearCardSearch')) {
+      cardSearchQuery = '';
+      if ($('cardSearch')) $('cardSearch').value = '';
+      if ($('recentCustomerSuggestions')) $('recentCustomerSuggestions').innerHTML = '';
+      refresh();
+      return;
+    }
+    const pickedCustomerBtn = target.closest('[data-pick-customer-name]');
+    if (pickedCustomerBtn) {
+      const pickedName = pickedCustomerBtn.dataset.pickCustomerName || '';
+      const pickedCardId = pickedCustomerBtn.dataset.pickCardId || '';
+      cardSearchQuery = pickedName.toLowerCase();
+      if ($('cardSearch')) $('cardSearch').value = pickedName;
+      refresh();
+      if (pickedCardId && typeof selectSavedCard === 'function') {
+        await selectSavedCard(pickedCardId);
+      } else if ($('custName')) {
+        $('custName').value = pickedName;
+        render();
+      }
+      return;
+    }
   if (target.closest('#txFilterReset')) {
     txSearchQuery = ''; txTypeFilter = 'ALL'; txDateFilter = '';
     if ($('txSearch')) $('txSearch').value = '';
