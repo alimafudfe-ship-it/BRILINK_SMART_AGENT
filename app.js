@@ -3648,8 +3648,29 @@ if (target.closest('#txFilterReset')) {
     return;
   }
 
-  const loadBtn = target.closest('[data-load]');
-  if (loadBtn) { selectActiveCustomerById(loadBtn.dataset.load, true, 'edit'); return; }
+const loadBtn = target.closest('[data-load]');
+  if (loadBtn) {
+    const id = loadBtn.dataset.load;
+    currentCardId = id;
+    cardFormMode = 'new';
+    if ($('customer')) $('customer').value = '';
+    if ($('phone')) $('phone').value = '';
+    updateCardFormModeUi();
+    getOne('cards', id).then(async c => {
+      if (!c) return;
+      const maxCount = Number(c.count || 30);
+      checkedMarks = Array.isArray(c.checkedMarks)
+        ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
+        : [];
+      render();
+      updateChecklistStatus();
+      await fillCustomerOptions(id);
+      await updateActiveCustomerBadge();
+      await renderCustomerHistory();
+      setRightTab('transactions');
+    });
+    return;
+  }
 
   const delBtn = target.closest('[data-del]');
   if (delBtn) {
@@ -3926,11 +3947,30 @@ function openQuickSwitchBankModal() {
       updateReportTargetHint();
     });
   }
-  if ($('txCustomer')) {
+if ($('txCustomer')) {
     $('txCustomer').addEventListener('change', async e => {
       const id = e.target.value;
-      if (id) { await selectActiveCustomerById(id, false, 'edit'); setAgentProfileCollapsed(true, false); }
-      else { resetFormForNextNewCustomer(true); }
+      if (id) {
+        currentCardId = id;
+        cardFormMode = 'new';
+        if ($('customer')) $('customer').value = '';
+        if ($('phone')) $('phone').value = '';
+        updateCardFormModeUi();
+        const c = await getOne('cards', id);
+        if (c) {
+          const maxCount = Number(c.count || 30);
+          checkedMarks = Array.isArray(c.checkedMarks)
+            ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
+            : [];
+          render();
+          updateChecklistStatus();
+        }
+        await updateActiveCustomerBadge();
+        await renderCustomerHistory();
+        setAgentProfileCollapsed(true, false);
+      } else {
+        resetFormForNextNewCustomer(true);
+      }
     });
   }
   if ($('toggleTxRates')) {
