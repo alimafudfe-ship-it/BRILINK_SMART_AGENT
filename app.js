@@ -53,7 +53,36 @@ function getDefaultMultiBankProfiles() {
   };
 }
 function saveAllAgentProfiles(profiles) {
-  try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
+  localStorage.setItem(getAgentProfilesStorageKey(), JSON.stringify(profiles || {}));
+}
+
+function saveAgentProfileFromForm(options = {}) {
+  const silent = Boolean(options && options.silent);
+  const profiles = readAgentProfiles();
+  const id = activeBankId || getSavedActiveBankId();
+  const cur = profiles[id] || getActiveBankProfile();
+  const updated = {
+    ...cur,
+    id,
+    storeName: ($('storeName')?.value ?? cur.storeName ?? '').trim(),
+    agent: ($('agent')?.value ?? cur.agent ?? '').trim(),
+    agentNo: ($('agentNo')?.value ?? cur.agentNo ?? '').trim(),
+    address: ($('address')?.value ?? cur.address ?? '').trim(),
+    count: String($('count')?.value || cur.count || '30'),
+    theme: $('theme')?.value || cur.theme || 'classic',
+    reward: ($('reward')?.value ?? cur.reward ?? '').trim(),
+    slogan: ($('slogan')?.value ?? cur.slogan ?? '').trim(),
+    updatedAt: Date.now()
+  };
+  profiles[id] = updated;
+  saveAllAgentProfiles(profiles);
+  if (typeof syncAgentProfileToCurrentCard === 'function') {
+    syncAgentProfileToCurrentCard(updated);
+  }
+  if (!silent && typeof showToast === 'function') {
+    showToast('Profil toko & agen disimpan.', 'success', 2200);
+  }
+  return updated;
 }
 function normalizeBankDisplayName(rawName) {
   const v = String(rawName || '').trim();
