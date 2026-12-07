@@ -1548,7 +1548,7 @@ function render() {
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
   if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
   if ($('vAgentNo')) $('vAgentNo').textContent = v.agentNo || '—';
-  if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
+if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
   const activeBankRaw = (v.bankIdentity || getActiveBankLabel() || 'BRI').trim();
   const bankCore = activeBankRaw
     .replace(/\s*\/\s*BRILink/i, '')
@@ -1557,9 +1557,16 @@ function render() {
     .trim()
     .toUpperCase() || 'BANK';
   const linkLabel = `${bankCore} LINK`;
-  if ($('vBankLinkTag')) $('vBankLinkTag').textContent = linkLabel;
+  if ($('vBankLinkTag')) {
+    $('vBankLinkTag').textContent = linkLabel;
+    $('vBankLinkTag').style.fontSize = '14px';
+    $('vBankLinkTag').style.fontWeight = '900';
+  }
   if ($('vBankHeaderLogo') && typeof getBankLogoSvg === 'function') {
-    $('vBankHeaderLogo').innerHTML = getBankLogoSvg(activeBankRaw);
+    $('vBankHeaderLogo').innerHTML = getBankLogoSvg(activeBankRaw).replace(
+      '<svg ',
+      '<svg style="width:100%;height:100%;display:block" '
+    );
   }
   if ($('vPhone')) $('vPhone').textContent = v.phone || '—';
   if ($('vCycleTarget')) $('vCycleTarget').textContent = `${checkedMarks.length} / ${max} Transaksi`;
