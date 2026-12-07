@@ -1549,9 +1549,15 @@ function fill(v, mode) {
   checkedMarks = Array.isArray(v.checkedMarks)
     ? [...new Set(v.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
     : [];
+const keepLeftEmpty = (cardFormMode === 'preview');
   fields.forEach(k => {
     const el = $(k);
-    if (el) el.value = v[k] ?? (k === 'bankIdentity' ? 'BRI' : k === 'count' ? '30' : k === 'theme' ? 'classic' : k === 'reward' ? 'Kumpulkan tanda sesuai ketentuan agen' : k === 'slogan' ? 'Terima kasih telah menjadi nasabah kami' : '');
+    if (!el) return;
+    if (keepLeftEmpty && (k === 'customer' || k === 'phone')) {
+      el.value = '';
+      return;
+    }
+    el.value = v[k] ?? (k === 'bankIdentity' ? 'BRI / BRILink' : k === 'count' ? '30' : k === 'theme' ? 'classic' : k === 'reward' ? 'Kumpulkan tanda sesuai ketentuan agen' : k === 'slogan' ? 'Terima kasih telah menjadi nasabah kami' : '');
   });
   updateCardFormModeUi();
   syncAgentNumberPrefix(false);
@@ -3935,10 +3941,10 @@ function openQuickSwitchBankModal() {
       updateReportTargetHint();
     });
   }
-  if ($('txCustomer')) {
+if ($('txCustomer')) {
     $('txCustomer').addEventListener('change', async e => {
       const id = e.target.value;
-      if (id) { await selectActiveCustomerById(id, false, 'edit'); setAgentProfileCollapsed(true, false); }
+      if (id) { await selectActiveCustomerById(id, false, 'preview'); setAgentProfileCollapsed(true, false); }
       else { resetFormForNextNewCustomer(true); }
     });
   }
