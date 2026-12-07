@@ -1289,12 +1289,73 @@ function renderBankSelectorOptions() {
   sel.innerHTML = html;
   sel.value = activeBankId;
 }
+function getBankLogoSvg(rawBank) {
+  const label = String(rawBank || getActiveBankLabel() || 'BRI / BRILink').trim();
+  const up = label.toUpperCase();
+
+  let bg = '#0b5da8';
+  let accent = '#f59e0b';
+  let text = label.replace(/^BANK\s+/i, '').slice(0, 4).toUpperCase() || 'BANK';
+  let sub = 'AGEN';
+
+  if (up.includes('BRI')) {
+    bg = '#00529C';
+    accent = '#F37021';
+    text = 'BRI';
+    sub = 'LINK';
+  } else if (up.includes('BCA')) {
+    bg = '#0060AF';
+    accent = '#38BDF8';
+    text = 'BCA';
+    sub = 'BANK';
+  } else if (up.includes('BNI')) {
+    bg = '#005E6A';
+    accent = '#F15A22';
+    text = 'BNI';
+    sub = '46';
+  } else if (up.includes('MANDIRI')) {
+    bg = '#003D79';
+    accent = '#FFB700';
+    text = 'MDR';
+    sub = 'MANDIRI';
+  } else if (up.includes('BSI')) {
+    bg = '#00A39D';
+    accent = '#F8AD3C';
+    text = 'BSI';
+    sub = 'SYARIAH';
+  } else if (up.includes('BTN')) {
+    bg = '#00529C';
+    accent = '#FFD100';
+    text = 'BTN';
+    sub = 'BANK';
+  } else if (up.includes('JATIM')) {
+    bg = '#C8102E';
+    accent = '#FFFFFF';
+    text = 'BJT';
+    sub = 'JATIM';
+  } else if (up.includes('JATENG')) {
+    bg = '#0D47A1';
+    accent = '#E53935';
+    text = 'BJG';
+    sub = 'JATENG';
+  }
+
+  return `<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+    <rect width="64" height="64" rx="14" fill="${bg}"/>
+    <path d="M0 48 L64 38 L64 64 L0 64 Z" fill="${accent}" opacity="0.28"/>
+    <rect x="8" y="47" width="48" height="4" rx="2" fill="${accent}"/>
+    <text x="32" y="31" text-anchor="middle" fill="#FFFFFF" font-family="system-ui,Segoe UI,Arial,sans-serif" font-weight="900" font-size="18" letter-spacing="0.5">${esc(text)}</text>
+    <text x="32" y="42" text-anchor="middle" fill="#E2E8F0" font-family="system-ui,Segoe UI,Arial,sans-serif" font-weight="700" font-size="8.5" letter-spacing="1">${esc(sub)}</text>
+  </svg>`;
+}
+
 function updateActiveBankUi(showPopup = false) {
   renderBankSelectorOptions();
   const profile = getActiveBankProfile();
   const label = getActiveBankLabel();
   const catText = profile.category === 'syariah' ? 'BANK SYARIAH' : 'BANK KONVENSIONAL';
-if ($('activeBankLabel')) $('activeBankLabel').textContent = label;
+  if ($('activeBankLogo')) $('activeBankLogo').innerHTML = getBankLogoSvg(label);
+  if ($('activeBankLabel')) $('activeBankLabel').textContent = label;
   if ($('activeBankCategoryBadge')) $('activeBankCategoryBadge').textContent = catText;
   if ($('activeBankSelect')) $('activeBankSelect').value = activeBankId;
   if ($('bankIdentity')) {

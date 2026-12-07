@@ -92,7 +92,7 @@
 .finance-ledger{display:grid;gap:7px;margin-top:10px}.finance-ledger-row{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--panel-border);border-radius:10px;background:var(--card-bg)}.finance-ledger-row span{display:grid;gap:3px;min-width:0}.finance-ledger-row b{font-size:12px;overflow-wrap:anywhere}.finance-ledger-row small{font-size:11px;color:var(--muted,#667085)}.finance-ledger-row strong{white-space:nowrap;font-size:13px}.finance-in{color:#087443}.finance-out{color:#b42318}
 
 .bank-active-bar{max-width:1240px;margin:10px auto 0;padding:10px 14px;border:1px solid var(--panel-border);border-radius:13px;background:var(--panel);display:flex;align-items:center;justify-content:space-between;gap:12px;box-shadow:0 4px 16px #14253b10}
-.bank-active-bar>div:first-child{display:grid;gap:3px}.bank-active-bar small{font-size:10px;letter-spacing:.08em;font-weight:800;color:var(--muted,#667085)}.bank-active-bar strong{font-size:15px;color:var(--accent-text)}
+.bank-active-bar>div:first-child{display:flex;align-items:center;gap:12px}.bank-active-meta{display:grid;gap:3px}.bank-logo-slot{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;flex-shrink:0;box-shadow:0 3px 10px #0f172a1a;overflow:hidden}.bank-logo-slot svg{width:100%;height:100%;display:block}.bank-active-bar small{font-size:10px;letter-spacing:.08em;font-weight:800;color:var(--muted,#667085)}.bank-active-bar strong{font-size:15px;color:var(--accent-text)}
 .bank-switch-controls{display:flex;gap:8px;align-items:center}.bank-switch-controls select{min-width:180px;padding:9px;border:1px solid var(--panel-border);border-radius:9px;background:var(--input-bg);color:inherit}
 .bank-toast-overlay{position:fixed;z-index:2000;top:16px;left:50%;transform:translateX(-50%);width:min(94vw,520px)}.bank-toast-overlay.hidden{display:none}.bank-toast-card{background:#073b70;color:#fff;border-radius:13px;padding:14px 42px 14px 16px;box-shadow:0 12px 35px #0004;position:relative;text-align:center;font-size:14px;font-weight:800}.bank-toast-card button{position:absolute;right:10px;top:6px;border:0;background:transparent;color:#fff;font-size:24px}
 @media(max-width:600px){.bank-active-bar{margin:8px 10px;padding:9px;align-items:flex-start;flex-direction:column}.bank-switch-controls{width:100%}.bank-switch-controls select{flex:1;min-width:0}.bank-switch-controls .btn{white-space:nowrap;padding:9px 10px}}
@@ -103,8 +103,11 @@
 <header class="top"><div><h1>SMART AGENT</h1><p>APLIKASI MANAJEMEN AGEN PERBANKAN · Offline</p></div><div class="status" id="netStatus">● Online</div></header>
 <div class="bank-active-bar" id="bankActiveBar">
   <div>
-    <small>PROFIL BANK AKTIF (<span id="activeBankCategoryBadge">BANK KONVENSIONAL</span>)</small>
-    <strong id="activeBankLabel">BRI / BRILink</strong>
+    <div class="bank-logo-slot" id="activeBankLogo" aria-hidden="true"></div>
+    <div class="bank-active-meta">
+      <small>PROFIL BANK AKTIF (<span id="activeBankCategoryBadge">BANK KONVENSIONAL</span>)</small>
+      <strong id="activeBankLabel">BRI / BRILink</strong>
+    </div>
   </div>
 <div class="bank-switch-controls" style="flex-wrap:wrap">
     <button type="button" class="btn" id="switchBankBtn">GANTI BANK</button>
