@@ -3492,19 +3492,17 @@ if (target.closest('#clearCardSearch')) {
     }
     return;
   }
-    const pickedCustomerBtn = target.closest('[data-pick-customer-name]');
+const pickedCustomerBtn = target.closest('[data-pick-customer-name]');
     if (pickedCustomerBtn) {
-      const pickedName = pickedCustomerBtn.dataset.pickCustomerName || '';
-      const pickedCardId = pickedCustomerBtn.dataset.pickCardId || '';
-      cardSearchQuery = pickedName.toLowerCase();
-      if ($('cardSearch')) $('cardSearch').value = pickedName;
-      refresh();
-if (pickedCardId && typeof selectActiveCustomerById === 'function') {
-        await selectActiveCustomerById(pickedCardId, false, 'edit');
-      } else if ($('customer')) {
-        $('customer').value = pickedName;
-        render();
+      const pickedName = String(pickedCustomerBtn.dataset.pickCustomerName || '').trim();
+      const pickedPhone = String(pickedCustomerBtn.dataset.pickCustomerPhone || '').trim();
+      const filterTerm = pickedName || pickedPhone;
+      cardSearchQuery = filterTerm.toLowerCase();
+      if ($('cardSearch')) $('cardSearch').value = filterTerm;
+      if (typeof renderCustomerSuggestions === 'function') {
+        renderCustomerSuggestions(filterTerm);
       }
+      refresh();
       return;
     }
   if (target.closest('#txFilterReset')) {
@@ -3681,7 +3679,7 @@ function renderCustomerSuggestions(rawQuery = '') {
   box.innerHTML = list.map(item => {
     const label = item.phone ? `${item.name} · ${item.phone}` : item.name;
     const badge = item.hasCard ? 'Kartu' : 'Riwayat';
-    return `<button type="button" class="btn secondary" data-pick-customer-name="${esc(item.name)}" data-pick-card-id="${esc(item.cardId)}" style="padding:5px 10px;font-size:12px;border-radius:999px">
+    return `<button type="button" class="btn secondary" data-pick-customer-name="${esc(item.name)}" data-pick-customer-phone="${esc(item.phone)}" data-pick-card-id="${esc(item.cardId)}" style="padding:5px 10px;font-size:12px;border-radius:999px">
       ${esc(label)} <small style="opacity:.75">(${badge})</small>
     </button>`;
   }).join('');
