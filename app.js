@@ -1499,15 +1499,25 @@ function setAgentProfileCollapsed(collapsed, notify = false) {
 function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   const cur = values();
   let savedProfile = null;
-try { savedProfile = getActiveBankProfile(); } catch (e) {}
-  const identity = keepStoreIdentity ? { ...cur, ...(savedProfile || {}) } : cur;
+  try { savedProfile = getActiveBankProfile(); } catch (e) {}
+  const activeBankLabelNow = savedProfile?.bankDisplayName || savedProfile?.bankIdentity || 'BRI / BRILink';
+  const identity = keepStoreIdentity
+    ? {
+        ...(savedProfile || {}),
+        storeName: (savedProfile?.storeName || cur.storeName || ''),
+        agent: (savedProfile?.agent || cur.agent || ''),
+        bankIdentity: activeBankLabelNow,
+        agentNo: (savedProfile?.agentNo || cur.agentNo || ''),
+        address: (savedProfile?.address || cur.address || '')
+      }
+    : cur;
   currentCardId = null;
   cardFormMode = 'new';
   checkedMarks = [];
   const nextVals = {
     storeName: keepStoreIdentity ? identity.storeName : '',
     agent: keepStoreIdentity ? identity.agent : '',
-    bankIdentity: keepStoreIdentity ? (identity.bankIdentity || 'BRI') : 'BRI',
+    bankIdentity: keepStoreIdentity ? activeBankLabelNow : 'BRI / BRILink',
     agentNo: keepStoreIdentity ? identity.agentNo : '',
     address: keepStoreIdentity ? identity.address : '',
     customer: '',
@@ -1572,9 +1582,6 @@ if ($('vBankLinkTag')) {
     $('vBankLinkTag').textContent = linkLabel;
     $('vBankLinkTag').style.fontSize = '14px';
     $('vBankLinkTag').style.fontWeight = '900';
-  }
-  if (typeof applyWorkspaceTheme === 'function' && currentWorkspaceTheme) {
-    applyWorkspaceTheme(currentWorkspaceTheme);
   }
   if ($('vBankHeaderLogo') && typeof getBankLogoSvg === 'function') {
     $('vBankHeaderLogo').innerHTML = getBankLogoSvg(activeBankRaw).replace(
@@ -3457,7 +3464,7 @@ async function importData(e) {
     for (const x of incomingCashbook) if (x && x.id) await putRaw('cashbook', x);
     for (const x of incomingExpenses) if (x && x.id) await putRaw('expenses', x);
     await migrateLegacyBankScopes();
-    if (parsed.agentProfiles) { try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(parsed.agentProfiles)); } catch(e) {} }
+    if (parsed.agentProfiles) { try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(parsed.agentProfiles)); } catch(e) {} }
     if (parsed.activeBankId) setActiveBankId(parsed.activeBankId);
     if (parsed.agentProfiles) loadAgentProfile(parsed.agentProfiles[activeBankId] || {bankIdentity: activeBankId === 'syariah' ? 'BSI' : 'BRI'});
     updateActiveBankUi(false);
@@ -4050,10 +4057,10 @@ if ($('txDate') && !$('txDate').value) $('txDate').value = localToday();
         }
       }
     }
-    const savedProfiles = readAgentProfiles();
+const savedProfiles = readAgentProfiles();
     if (savedProfiles.conventional || savedProfiles.syariah) {
-      loadAgentProfile(savedProfiles[activeBankId] || (activeBankId === 'syariah' ? {bankIdentity:'BSI'} : {bankIdentity:'BRI'}));
-      try { localStorage.setItem(AGENT_PROFILES_KEY, JSON.stringify(savedProfiles)); } catch (e) {}
+      loadAgentProfile(savedProfiles[activeBankId] || (activeBankId === 'syariah' ? {bankIdentity:'BSI'} : {bankIdentity:'BRI / BRILink'}));
+      try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(savedProfiles)); } catch (e) {}
     } else if (remainingCards.length > 0) {
       const latest = remainingCards[0], legacyProfile = {};
       ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => { if (latest[k] !== undefined) legacyProfile[k] = latest[k]; });
