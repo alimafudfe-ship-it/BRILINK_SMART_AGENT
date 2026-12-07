@@ -3617,6 +3617,66 @@ if (pickedCardId && typeof selectActiveCustomerById === 'function') {
   }
 }
 
+function getKnownCustomerNames() {
+  const map = new Map();
+  const cards = Array.isArray(memFallback?.cards) ? memFallback.cards : [];
+  const txs = Array.isArray(memFallback?.transactions) ? memFallback.transactions : [];
+
+  cards.forEach(card => {
+    const name = String(card.customer || card.name || '').trim();
+    if (!name) return;
+    const key = name.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        name,
+        phone: String(card.phone || '').trim(),
+        hasCard: true,
+        cardId: card.id
+      });
+    }
+  });
+
+  txs.forEach(tx => {
+    const rawName = String(tx.customerName || tx.name || '').trim();
+    if (!rawName || rawName === '-') return;
+    const key = rawName.toLowerCase();
+    if (!map.has(key)) {
+      map.set(key, {
+        name: rawName,
+        phone: String(tx.phone || tx.customerPhone || '').trim(),
+        hasCard: false,
+        cardId: ''
+      });
+    }
+  });
+
+  return Array.from(map.values());
+}
+
+function renderCustomerSuggestions(rawQuery = '') {
+  const box = $('recentCustomerSuggestions');
+  if (!box) return;
+
+  const q = String(rawQuery || '').trim().toLowerCase();
+  const list = getKnownCustomerNames().filter(item => {
+    if (!q) return true;
+    return item.name.toLowerCase().includes(q) || item.phone.toLowerCase().includes(q);
+  }).slice(0, 12);
+
+  if (!list.length) {
+    box.innerHTML = `<span style="font-size:12px;color:#64748b">Belum ada nama nasabah yang cocok.</span>`;
+    return;
+  }
+
+  box.innerHTML = list.map(item => {
+    const label = item.phone ? `${item.name} · ${item.phone}` : item.name;
+    const badge = item.hasCard ? 'Kartu' : 'Riwayat';
+    return `<button type="button" class="btn secondary" data-pick-customer-name="${esc(item.name)}" data-pick-card-id="${esc(item.cardId)}" style="padding:5px 10px;font-size:12px;border-radius:999px">
+      ${esc(label)} <small style="opacity:.75">(${badge})</small>
+    </button>`;
+  }).join('');
+}
+
 function bindEvents() {
   if (window.__brilinkEventsBound) return;
   window.__brilinkEventsBound = true;
