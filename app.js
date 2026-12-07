@@ -191,6 +191,7 @@ function recordBankId(name, row) {
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
 
 let currentCardId = null;
+let activePreviewCard = null;
 let cardFormMode = 'new';
 let continueToTransactionAfterSave = false;
 let checkedMarks = [];
