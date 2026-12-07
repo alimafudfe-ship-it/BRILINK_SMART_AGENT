@@ -3445,7 +3445,7 @@ async function importData(e) {
   }
 }
 
-function handleDelegatedClick(e) {
+async function handleDelegatedClick(e) {
   const rawTarget = e.target;
   const target = (rawTarget && rawTarget.nodeType === 1) ? rawTarget : rawTarget?.parentElement;
   if (!target || typeof target.closest !== 'function') return;
@@ -3489,10 +3489,10 @@ function handleDelegatedClick(e) {
       cardSearchQuery = pickedName.toLowerCase();
       if ($('cardSearch')) $('cardSearch').value = pickedName;
       refresh();
-      if (pickedCardId && typeof selectSavedCard === 'function') {
-        await selectSavedCard(pickedCardId);
-      } else if ($('custName')) {
-        $('custName').value = pickedName;
+if (pickedCardId && typeof selectActiveCustomerById === 'function') {
+        await selectActiveCustomerById(pickedCardId, false, 'edit');
+      } else if ($('customer')) {
+        $('customer').value = pickedName;
         render();
       }
       return;
