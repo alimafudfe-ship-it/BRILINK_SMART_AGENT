@@ -3536,6 +3536,11 @@ const pickedCustomerBtn = target.closest('[data-pick-customer-name]');
         renderCustomerSuggestions(filterTerm);
       }
       refresh();
+      if (typeof cardFormMode !== 'undefined') cardFormMode = 'create';
+      if (typeof currentCardId !== 'undefined') currentCardId = '';
+      if ($('customer')) $('customer').value = '';
+      if ($('phone')) $('phone').value = '';
+      if (typeof updateCardFormModeUi === 'function') updateCardFormModeUi();
       return;
     }
 if (target.closest('#txFilterReset')) {
