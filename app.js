@@ -1549,6 +1549,18 @@ function render() {
   if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
   if ($('vAgentNo')) $('vAgentNo').textContent = v.agentNo || '—';
   if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
+  const activeBankRaw = (v.bankIdentity || getActiveBankLabel() || 'BRI').trim();
+  const bankCore = activeBankRaw
+    .replace(/\s*\/\s*BRILink/i, '')
+    .replace(/\s*AGEN.*$/i, '')
+    .replace(/^BANK\s+/i, '')
+    .trim()
+    .toUpperCase() || 'BANK';
+  const linkLabel = `${bankCore} LINK`;
+  if ($('vBankLinkTag')) $('vBankLinkTag').textContent = linkLabel;
+  if ($('vBankHeaderLogo') && typeof getBankLogoSvg === 'function') {
+    $('vBankHeaderLogo').innerHTML = getBankLogoSvg(activeBankRaw);
+  }
   if ($('vPhone')) $('vPhone').textContent = v.phone || '—';
   if ($('vCycleTarget')) $('vCycleTarget').textContent = `${checkedMarks.length} / ${max} Transaksi`;
   if ($('vReward')) $('vReward').textContent = v.reward;
