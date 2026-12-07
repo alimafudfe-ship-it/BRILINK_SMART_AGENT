@@ -1190,6 +1190,17 @@ function updateCardFormModeUi() {
   }
 }
 
+function exitCardEditModeToNewCustomer(focusName = true) {
+  cardFormMode = 'create';
+  currentCardId = '';
+  if ($('customer')) $('customer').value = '';
+  if ($('phone')) $('phone').value = '';
+  updateCardFormModeUi();
+  if (focusName && $('customer')) {
+    $('customer').focus();
+  }
+}
+
 const AGENT_NO_PREFIX_MULTI = {
   'BRI / BRILink': 'BRILINK', 'BRI': 'BRILINK', 'BNI': 'AGEN46',
   'Bank Mandiri': 'MANDIRI', 'Mandiri': 'MANDIRI', 'BCA': 'BCA',
@@ -3713,6 +3724,15 @@ function bindEvents() {
   if (window.__brilinkEventsBound) return;
   window.__brilinkEventsBound = true;
   document.addEventListener('click', handleDelegatedClick, true);
+  const cancelEditBtn = document.getElementById('cancelEditBtn');
+  if (cancelEditBtn) {
+    cancelEditBtn.addEventListener('click', (e) => {
+      e.preventDefault();
+      if (typeof exitCardEditModeToNewCustomer === 'function') {
+        exitCardEditModeToNewCustomer(true);
+      }
+    });
+  }
   fields.forEach(k => {
     const el = document.getElementById(k);
     if (!el) return;
