@@ -53,36 +53,7 @@ function getDefaultMultiBankProfiles() {
   };
 }
 function saveAllAgentProfiles(profiles) {
-  localStorage.setItem(getAgentProfilesStorageKey(), JSON.stringify(profiles || {}));
-}
-
-function saveAgentProfileFromForm(options = {}) {
-  const silent = Boolean(options && options.silent);
-  const profiles = readAgentProfiles();
-  const id = activeBankId || getSavedActiveBankId();
-  const cur = profiles[id] || getActiveBankProfile();
-  const updated = {
-    ...cur,
-    id,
-    storeName: ($('storeName')?.value ?? cur.storeName ?? '').trim(),
-    agent: ($('agent')?.value ?? cur.agent ?? '').trim(),
-    agentNo: ($('agentNo')?.value ?? cur.agentNo ?? '').trim(),
-    address: ($('address')?.value ?? cur.address ?? '').trim(),
-    count: String($('count')?.value || cur.count || '30'),
-    theme: $('theme')?.value || cur.theme || 'classic',
-    reward: ($('reward')?.value ?? cur.reward ?? '').trim(),
-    slogan: ($('slogan')?.value ?? cur.slogan ?? '').trim(),
-    updatedAt: Date.now()
-  };
-  profiles[id] = updated;
-  saveAllAgentProfiles(profiles);
-  if (typeof syncAgentProfileToCurrentCard === 'function') {
-    syncAgentProfileToCurrentCard(updated);
-  }
-  if (!silent && typeof showToast === 'function') {
-    showToast('Profil toko & agen disimpan.', 'success', 2200);
-  }
-  return updated;
+  try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
 }
 function normalizeBankDisplayName(rawName) {
   const v = String(rawName || '').trim();
@@ -220,7 +191,6 @@ function recordBankId(name, row) {
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
 
 let currentCardId = null;
-let activePreviewCard = null;
 let cardFormMode = 'new';
 let continueToTransactionAfterSave = false;
 let checkedMarks = [];
@@ -1221,9 +1191,8 @@ function updateCardFormModeUi() {
 }
 
 function exitCardEditModeToNewCustomer(focusName = true) {
-function fill(v, mode) {
-  currentCardId = v.id || null;
-  activePreviewCard = v || null;
+  cardFormMode = 'create';
+  currentCardId = '';
   if ($('customer')) $('customer').value = '';
   if ($('phone')) $('phone').value = '';
   updateCardFormModeUi();
@@ -1460,67 +1429,7 @@ function populateAddBankModalPresets() {
   if (!presetSel) return;
   const list = BANK_CATALOG[cat] || BANK_CATALOG.conventional;
   presetSel.innerHTML = list.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
-  if (typeof toggleCustomBankNameInput === 'function') toggleCustomBankNameInput();
-}
-
-function toggleCustomBankNameInput() {
-  const val = $('newBankPreset')?.value || '';
-  const isOther = val === 'Bank lainnya' || val === 'Bank syariah lainnya';
-  $('newBankCustomNameField')?.classList.toggle('hidden', !isOther);
-}
-
-async function createNewBankProfile() {
-  const category = $('newBankCategory')?.value === 'syariah' ? 'syariah' : 'conventional';
-  const preset = $('newBankPreset')?.value || 'BRI / BRILink';
-  const isOther = preset === 'Bank lainnya' || preset === 'Bank syariah lainnya';
-  const customName = ($('newBankCustomName')?.value || '').trim();
-  if (isOther && !customName) {
-    showToast('Masukkan nama bank kustom terlebih dahulu.', 'error');
-    return;
-  }
-  const displayName = isOther ? customName : preset;
-  const profiles = readAgentProfiles();
-  const baseSlug = slugifyBankKey(displayName);
-  const newId = profiles[baseSlug] ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
-  const cur = getActiveBankProfile();
-  profiles[newId] = {
-    id: newId,
-    category,
-    bankIdentity: preset,
-    bankDisplayName: displayName,
-    storeName: ($('newBankStoreName')?.value || cur.storeName || '').trim(),
-    agent: ($('newBankAgentName')?.value || cur.agent || '').trim(),
-    agentNo: ($('newBankAgentNo')?.value || '').trim(),
-    address: ($('newBankAddress')?.value || cur.address || '').trim(),
-    count: '30',
-    theme: category === 'syariah' ? 'modern' : 'classic',
-    reward: 'Kumpulkan tanda sesuai ketentuan agen',
-    slogan: 'Terima kasih telah menjadi nasabah kami',
-    createdAt: Date.now()
-  };
-  saveAllAgentProfiles(profiles);
-  $('addBankModal')?.classList.add('hidden');
-  await switchActiveBank(newId, true);
-  showToast(`Profil bank "${displayName}" berhasil ditambahkan!`, 'success', 4200);
-}
-
-async function deleteActiveBankProfile() {
-  const profiles = readAgentProfiles();
-  if (Object.keys(profiles).length <= 1) {
-    showToast('Minimal harus tersisa 1 profil bank.', 'warn');
-    return;
-  }
-  const target = profiles[activeBankId];
-  const label = target?.bankDisplayName || target?.bankIdentity || activeBankId;
-  if (!confirm(`Hapus profil bank "${label}" beserta seluruh data nasabah, transaksi, kas, dan tarif milik bank ini? Profil bank lainnya tetap aman.`)) return;
-  for (const storeName of ['cards', 'transactions', 'rates', 'cashbook', 'expenses']) {
-    const rows = await all(storeName);
-    for (const r of rows) await del(storeName, storeName === 'rates' ? r.type : r.id);
-  }
-  delete profiles[activeBankId];
-  saveAllAgentProfiles(profiles);
-  await switchActiveBank(Object.keys(profiles)[0], true);
-  showToast(`Profil bank "${label}" telah dihapus.`, 'info', 4000);
+  toggleCustomBankNameInput();
 }
 function toggleCustomBankNameInput() {
   const val = $('newBankPreset')?.value || '';
@@ -1617,8 +1526,8 @@ try { savedProfile = getActiveBankProfile(); } catch (e) {}
   renderCustomerHistory();
 }
 
-currentCardId = null;
-  cardFormMode = 'new';
+function fill(v, mode) {
+  currentCardId = v.id || null;
   if (mode === 'edit' || mode === 'new') {
     cardFormMode = mode;
   } else {
@@ -1648,8 +1557,7 @@ function render() {
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
-const previewCustName = (v.customer || activePreviewCard?.customer || '').trim();
-  if ($('vCustomer')) $('vCustomer').textContent = previewCustName || 'Nama Nasabah';
+  if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
   if ($('vAgentNo')) $('vAgentNo').textContent = v.agentNo || '—';
 if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
   const activeBankRaw = (v.bankIdentity || getActiveBankLabel() || 'BRI').trim();
@@ -1674,14 +1582,13 @@ if ($('vBankLinkTag')) {
       '<svg style="width:100%;height:100%;display:block" '
     );
   }
-const previewCustPhone = (v.phone || activePreviewCard?.phone || '').trim();
-  if ($('vPhone')) $('vPhone').textContent = previewCustPhone || '—';
+  if ($('vPhone')) $('vPhone').textContent = v.phone || '—';
   if ($('vCycleTarget')) $('vCycleTarget').textContent = `${checkedMarks.length} / ${max} Transaksi`;
   if ($('vReward')) $('vReward').textContent = v.reward;
   if ($('vSlogan')) $('vSlogan').textContent = v.slogan;
   if ($('card')) $('card').className = 'card ' + (v.theme === 'classic' ? '' : v.theme);
 const rewardDetail = (v.reward || '').trim() || 'sesuai ketentuan agen';
-  const customerName = previewCustName || 'nasabah';
+  const customerName = (v.customer || '').trim() || 'nasabah';
   const fullRewardNotice = `🎁 Bukti checklist penuh (${checkedMarks.length}/${max} transaksi)! Reward "${rewardDetail}" siap diserahkan ke ${customerName}.`;
 
 if ($('rewardClaimBanner')) {
@@ -3741,30 +3648,8 @@ if (target.closest('#txFilterReset')) {
     return;
   }
 
-const loadBtn = target.closest('[data-load]');
-  if (loadBtn) {
-    const id = loadBtn.dataset.load;
-    currentCardId = id;
-    cardFormMode = 'new';
-    if ($('customer')) $('customer').value = '';
-    if ($('phone')) $('phone').value = '';
-    updateCardFormModeUi();
-    getOne('cards', id).then(async c => {
-      if (!c) return;
-      const maxCount = Number(c.count || 30);
-activePreviewCard = c;
-      checkedMarks = Array.isArray(c.checkedMarks)
-        ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
-        : [];
-      render();
-      updateChecklistStatus();
-      await fillCustomerOptions(id);
-      await updateActiveCustomerBadge();
-      await renderCustomerHistory();
-      setRightTab('transactions');
-    });
-    return;
-  }
+  const loadBtn = target.closest('[data-load]');
+  if (loadBtn) { selectActiveCustomerById(loadBtn.dataset.load, true, 'edit'); return; }
 
   const delBtn = target.closest('[data-del]');
   if (delBtn) {
@@ -4041,31 +3926,11 @@ function openQuickSwitchBankModal() {
       updateReportTargetHint();
     });
   }
-if ($('txCustomer')) {
+  if ($('txCustomer')) {
     $('txCustomer').addEventListener('change', async e => {
       const id = e.target.value;
-      if (id) {
-        currentCardId = id;
-        cardFormMode = 'new';
-        if ($('customer')) $('customer').value = '';
-        if ($('phone')) $('phone').value = '';
-        updateCardFormModeUi();
-const c = await getOne('cards', id);
-        if (c) {
-          activePreviewCard = c;
-          const maxCount = Number(c.count || 30);
-          checkedMarks = Array.isArray(c.checkedMarks)
-            ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
-            : [];
-          render();
-          updateChecklistStatus();
-        }
-        await updateActiveCustomerBadge();
-        await renderCustomerHistory();
-        setAgentProfileCollapsed(true, false);
-      } else {
-        resetFormForNextNewCustomer(true);
-      }
+      if (id) { await selectActiveCustomerById(id, false, 'edit'); setAgentProfileCollapsed(true, false); }
+      else { resetFormForNextNewCustomer(true); }
     });
   }
   if ($('toggleTxRates')) {
