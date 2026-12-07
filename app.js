@@ -3475,13 +3475,23 @@ async function handleDelegatedClick(e) {
 
   if (target.closest('#toggleCardFormBtn')) { setCardFormExpanded(!cardFormExpanded); return; }
   if (target.closest('#toggleChecklistBtn')) { setChecklistExpanded(!checklistExpanded); return; }
-  if (target.closest('#clearCardSearch')) {
+if (target.closest('#clearCardSearch')) {
+    const inputEl = $('cardSearch');
+    const curVal = String(inputEl?.value || '').trim();
+    if (curVal) {
+      if (inputEl) inputEl.value = '';
       cardSearchQuery = '';
-      if ($('cardSearch')) $('cardSearch').value = '';
-      if ($('recentCustomerSuggestions')) $('recentCustomerSuggestions').innerHTML = '';
+      if (typeof renderCustomerSuggestions === 'function') renderCustomerSuggestions('');
       refresh();
-      return;
+      inputEl?.focus();
+    } else {
+      cardSearchQuery = '';
+      if (typeof renderCustomerSuggestions === 'function') renderCustomerSuggestions('');
+      refresh();
+      inputEl?.focus();
     }
+    return;
+  }
     const pickedCustomerBtn = target.closest('[data-pick-customer-name]');
     if (pickedCustomerBtn) {
       const pickedName = pickedCustomerBtn.dataset.pickCustomerName || '';
