@@ -247,19 +247,54 @@ const TX_META_CONFIG = {
 };
 
 const fields = ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
-const AGENT_NO_PREFIX = { BRI: 'BRILINK', BNI: 'AGEN46', Mandiri: 'MANDIRI', BSI: 'BSI', BCA: 'BCA', Lainnya: 'AGEN' };
-function syncAgentNumberPrefix(changeExisting = false) {
-  const bank = $('bankIdentity')?.value || 'BRI';
-  const prefix = AGENT_NO_PREFIX[bank] || 'AGEN';
+const AGENT_NO_PREFIX = {
+  'BRI / BRILink': 'BRILINK',
+  BRI: 'BRILINK',
+  BRILink: 'BRILINK',
+  BNI: 'AGEN46',
+  'Bank Mandiri': 'MANDIRI',
+  Mandiri: 'MANDIRI',
+  BSI: 'BSI',
+  BCA: 'BCA',
+  BTN: 'BTN',
+  'Bank Jatim': 'JATIM',
+  'Bank Jateng': 'JATENG',
+  'Bank lainnya': 'AGEN',
+  'Bank syariah lainnya': 'SYARIAH'
+};
+
+function getBankAgentPrefix(rawBank) {
+  const label = String(rawBank || getActiveBankLabel() || $('bankIdentity')?.value || 'BRI / BRILink').trim();
+  if (AGENT_NO_PREFIX[label]) return AGENT_NO_PREFIX[label];
+  const upper = label.toUpperCase();
+  if (upper.includes('BRI')) return 'BRILINK';
+  if (upper.includes('BNI')) return 'AGEN46';
+  if (upper.includes('MANDIRI')) return 'MANDIRI';
+  if (upper.includes('BSI')) return 'BSI';
+  if (upper.includes('BCA')) return 'BCA';
+  if (upper.includes('BTN')) return 'BTN';
+  if (upper.includes('JATIM')) return 'JATIM';
+  if (upper.includes('JATENG')) return 'JATENG';
+  const cleanWord = upper.replace(/^BANK\s+/i, '').replace(/[^A-Z0-9]+/g, '');
+  return cleanWord ? cleanWord.slice(0, 10) : 'AGEN';
+}
+
+function syncAgentNumberPrefix(changeExisting = true) {
+  const bankLabel = getActiveBankLabel() || $('bankIdentity')?.value || 'BRI / BRILink';
+  const prefix = getBankAgentPrefix(bankLabel);
   const input = $('agentNo');
   if (!input) return;
-  const oldPrefix = /^(?:BRI|BRILINK|BNI|AGEN46|MANDIRI|BSI|BCA|AGEN)[\s-]*/i;
+  const oldPrefix = /^(?:[A-Z0-9]{2,12})-/i;
   const current = String(input.value || '').trim();
   input.placeholder = `${prefix}-001`;
   if (!current) return;
-  if (changeExisting && oldPrefix.test(current)) {
-    const suffix = current.replace(oldPrefix, '').trim();
-    input.value = suffix ? `${prefix}-${suffix}` : `${prefix}-`;
+  if (changeExisting) {
+    if (oldPrefix.test(current)) {
+      const suffix = current.replace(oldPrefix, '').trim();
+      input.value = suffix ? `${prefix}-${suffix}` : `${prefix}-`;
+    } else if (/^\d+$/.test(current)) {
+      input.value = `${prefix}-${current}`;
+    }
   }
 }
 const TX_TYPES = ['Transfer', 'Tarik tunai', 'Setor tunai', 'Pembayaran tagihan', 'Pembelian pulsa / token', 'Top up e-wallet', 'Lainnya'];
@@ -1223,7 +1258,7 @@ function loadAgentProfile(profile) {
       el.value = String(profile[k]);
     }
   });
-  syncAgentNumberPrefix(false);
+syncAgentNumberPrefix(true);
   render();
   setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
   return true;
@@ -3507,8 +3542,15 @@ function bindEvents() {
   fields.forEach(k => {
     const el = document.getElementById(k);
     if (!el) return;
-    const update = () => {
+const update = () => {
       if (k === 'count') checkedMarks = checkedMarks.filter(n => n <= Number(el.value || 30));
+      if (k === 'agentNo') {
+        const val = String(el.value || '');
+        const prefix = getBankAgentPrefix();
+        if (/^\d+$/.test(val.trim())) {
+          el.value = `${prefix}-${val.trim()}`;
+        }
+      }
       render();
     };
     el.addEventListener('input', update);
