@@ -1192,8 +1192,9 @@ function updateCardFormModeUi() {
 }
 
 function exitCardEditModeToNewCustomer(focusName = true) {
-  cardFormMode = 'create';
-  currentCardId = '';
+function fill(v, mode) {
+  currentCardId = v.id || null;
+  activePreviewCard = v || null;
   if ($('customer')) $('customer').value = '';
   if ($('phone')) $('phone').value = '';
   updateCardFormModeUi();
@@ -1527,8 +1528,8 @@ try { savedProfile = getActiveBankProfile(); } catch (e) {}
   renderCustomerHistory();
 }
 
-function fill(v, mode) {
-  currentCardId = v.id || null;
+currentCardId = null;
+  cardFormMode = 'new';
   if (mode === 'edit' || mode === 'new') {
     cardFormMode = mode;
   } else {
@@ -3662,6 +3663,7 @@ const loadBtn = target.closest('[data-load]');
     getOne('cards', id).then(async c => {
       if (!c) return;
       const maxCount = Number(c.count || 30);
+activePreviewCard = c;
       checkedMarks = Array.isArray(c.checkedMarks)
         ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
         : [];
@@ -3959,8 +3961,9 @@ if ($('txCustomer')) {
         if ($('customer')) $('customer').value = '';
         if ($('phone')) $('phone').value = '';
         updateCardFormModeUi();
-        const c = await getOne('cards', id);
+const c = await getOne('cards', id);
         if (c) {
+          activePreviewCard = c;
           const maxCount = Number(c.count || 30);
           checkedMarks = Array.isArray(c.checkedMarks)
             ? [...new Set(c.checkedMarks.map(Number).filter(n => n >= 1 && n <= maxCount))].sort((a, b) => a - b)
