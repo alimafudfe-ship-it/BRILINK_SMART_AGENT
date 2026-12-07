@@ -1512,7 +1512,8 @@ function resetFormForNextNewCustomer(keepStoreIdentity = true) {
         address: (savedProfile?.address || cur.address || '')
       }
     : cur;
-  currentCardId = null;
+currentCardId = null;
+  activePreviewCard = null;
   cardFormMode = 'new';
   checkedMarks = [];
   const nextVals = {
