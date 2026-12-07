@@ -1431,7 +1431,67 @@ function populateAddBankModalPresets() {
   if (!presetSel) return;
   const list = BANK_CATALOG[cat] || BANK_CATALOG.conventional;
   presetSel.innerHTML = list.map(b => `<option value="${esc(b)}">${esc(b)}</option>`).join('');
-  toggleCustomBankNameInput();
+  if (typeof toggleCustomBankNameInput === 'function') toggleCustomBankNameInput();
+}
+
+function toggleCustomBankNameInput() {
+  const val = $('newBankPreset')?.value || '';
+  const isOther = val === 'Bank lainnya' || val === 'Bank syariah lainnya';
+  $('newBankCustomNameField')?.classList.toggle('hidden', !isOther);
+}
+
+async function createNewBankProfile() {
+  const category = $('newBankCategory')?.value === 'syariah' ? 'syariah' : 'conventional';
+  const preset = $('newBankPreset')?.value || 'BRI / BRILink';
+  const isOther = preset === 'Bank lainnya' || preset === 'Bank syariah lainnya';
+  const customName = ($('newBankCustomName')?.value || '').trim();
+  if (isOther && !customName) {
+    showToast('Masukkan nama bank kustom terlebih dahulu.', 'error');
+    return;
+  }
+  const displayName = isOther ? customName : preset;
+  const profiles = readAgentProfiles();
+  const baseSlug = slugifyBankKey(displayName);
+  const newId = profiles[baseSlug] ? `${baseSlug}-${Date.now().toString(36).slice(-4)}` : baseSlug;
+  const cur = getActiveBankProfile();
+  profiles[newId] = {
+    id: newId,
+    category,
+    bankIdentity: preset,
+    bankDisplayName: displayName,
+    storeName: ($('newBankStoreName')?.value || cur.storeName || '').trim(),
+    agent: ($('newBankAgentName')?.value || cur.agent || '').trim(),
+    agentNo: ($('newBankAgentNo')?.value || '').trim(),
+    address: ($('newBankAddress')?.value || cur.address || '').trim(),
+    count: '30',
+    theme: category === 'syariah' ? 'modern' : 'classic',
+    reward: 'Kumpulkan tanda sesuai ketentuan agen',
+    slogan: 'Terima kasih telah menjadi nasabah kami',
+    createdAt: Date.now()
+  };
+  saveAllAgentProfiles(profiles);
+  $('addBankModal')?.classList.add('hidden');
+  await switchActiveBank(newId, true);
+  showToast(`Profil bank "${displayName}" berhasil ditambahkan!`, 'success', 4200);
+}
+
+async function deleteActiveBankProfile() {
+  const profiles = readAgentProfiles();
+  if (Object.keys(profiles).length <= 1) {
+    showToast('Minimal harus tersisa 1 profil bank.', 'warn');
+    return;
+  }
+  const target = profiles[activeBankId];
+  const label = target?.bankDisplayName || target?.bankIdentity || activeBankId;
+  if (!confirm(`Hapus profil bank "${label}" beserta seluruh data nasabah, transaksi, kas, dan tarif milik bank ini? Profil bank lainnya tetap aman.`)) return;
+  for (const storeName of ['cards', 'transactions', 'rates', 'cashbook', 'expenses']) {
+    const rows = await all(storeName);
+    for (const r of rows) await del(storeName, storeName === 'rates' ? r.type : r.id);
+  }
+  delete profiles[activeBankId];
+  saveAllAgentProfiles(profiles);
+  await switchActiveBank(Object.keys(profiles)[0], true);
+  showToast(`Profil bank "${label}" telah dihapus.`, 'info', 4000);
 }
 function toggleCustomBankNameInput() {
   const val = $('newBankPreset')?.value || '';
