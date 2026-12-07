@@ -3646,7 +3646,21 @@ const update = () => {
     el.addEventListener('input', update);
     el.addEventListener('change', update);
   });
-  if ($('cardSearch')) { $('cardSearch').addEventListener('input', async e => { cardSearchQuery = e.target.value || ''; await refresh(); }); }
+  if ($('cardSearch')) {
+    const showCustomerSearchSuggestions = async () => {
+      const val = $('cardSearch')?.value || '';
+      cardSearchQuery = val;
+      renderCustomerSuggestions(val);
+      await refresh();
+    };
+    $('cardSearch').addEventListener('focus', showCustomerSearchSuggestions);
+    $('cardSearch').addEventListener('click', showCustomerSearchSuggestions);
+    $('cardSearch').addEventListener('input', async e => {
+      cardSearchQuery = e.target.value || '';
+      renderCustomerSuggestions(cardSearchQuery);
+      await refresh();
+    });
+  }
   if ($('txSearch')) { $('txSearch').addEventListener('input', async e => { txSearchQuery = e.target.value || ''; await renderTransactions(); }); }
   if ($('txFilterType')) { $('txFilterType').addEventListener('change', async e => { txTypeFilter = e.target.value || 'ALL'; await renderTransactions(); }); }
   if ($('txFilterDate')) { $('txFilterDate').addEventListener('change', async e => { txDateFilter = e.target.value || ''; await renderTransactions(); }); }
