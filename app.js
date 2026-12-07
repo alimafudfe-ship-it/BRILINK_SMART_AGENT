@@ -191,6 +191,7 @@ function recordBankId(name, row) {
 const LOCK_STORAGE_KEY = 'brilink-v044-trial-lock';
 
 let currentCardId = null;
+let activePreviewCard = null;
 let cardFormMode = 'new';
 let continueToTransactionAfterSave = false;
 let checkedMarks = [];
@@ -1557,7 +1558,8 @@ function render() {
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
-  if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
+const previewCustName = (v.customer || activePreviewCard?.customer || '').trim();
+  if ($('vCustomer')) $('vCustomer').textContent = previewCustName || 'Nama Nasabah';
   if ($('vAgentNo')) $('vAgentNo').textContent = v.agentNo || '—';
 if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
   const activeBankRaw = (v.bankIdentity || getActiveBankLabel() || 'BRI').trim();
@@ -1582,13 +1584,14 @@ if ($('vBankLinkTag')) {
       '<svg style="width:100%;height:100%;display:block" '
     );
   }
-  if ($('vPhone')) $('vPhone').textContent = v.phone || '—';
+const previewCustPhone = (v.phone || activePreviewCard?.phone || '').trim();
+  if ($('vPhone')) $('vPhone').textContent = previewCustPhone || '—';
   if ($('vCycleTarget')) $('vCycleTarget').textContent = `${checkedMarks.length} / ${max} Transaksi`;
   if ($('vReward')) $('vReward').textContent = v.reward;
   if ($('vSlogan')) $('vSlogan').textContent = v.slogan;
   if ($('card')) $('card').className = 'card ' + (v.theme === 'classic' ? '' : v.theme);
 const rewardDetail = (v.reward || '').trim() || 'sesuai ketentuan agen';
-  const customerName = (v.customer || '').trim() || 'nasabah';
+  const customerName = previewCustName || 'nasabah';
   const fullRewardNotice = `🎁 Bukti checklist penuh (${checkedMarks.length}/${max} transaksi)! Reward "${rewardDetail}" siap diserahkan ke ${customerName}.`;
 
 if ($('rewardClaimBanner')) {
