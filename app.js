@@ -1557,10 +1557,13 @@ if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel()
     .trim()
     .toUpperCase() || 'BANK';
   const linkLabel = `${bankCore} LINK`;
-  if ($('vBankLinkTag')) {
+if ($('vBankLinkTag')) {
     $('vBankLinkTag').textContent = linkLabel;
     $('vBankLinkTag').style.fontSize = '14px';
     $('vBankLinkTag').style.fontWeight = '900';
+  }
+  if (typeof applyWorkspaceTheme === 'function' && currentWorkspaceTheme) {
+    applyWorkspaceTheme(currentWorkspaceTheme);
   }
   if ($('vBankHeaderLogo') && typeof getBankLogoSvg === 'function') {
     $('vBankHeaderLogo').innerHTML = getBankLogoSvg(activeBankRaw).replace(
