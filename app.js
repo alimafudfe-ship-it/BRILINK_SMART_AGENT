@@ -3869,8 +3869,7 @@ try {
   syncAgentNumberPrefix(false);
   setCardFormExpanded(true);
   setChecklistExpanded(false);
-  if ($('txDate') && !$('txDate').value) $('txDate').value = localToday();
-  checkRealConnection();
+if ($('txDate') && !$('txDate').value) $('txDate').value = localToday();
   try {
     await openDB();
     await migrateLegacyBankScopes();
