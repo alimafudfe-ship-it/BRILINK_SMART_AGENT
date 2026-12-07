@@ -3505,12 +3505,14 @@ const pickedCustomerBtn = target.closest('[data-pick-customer-name]');
       refresh();
       return;
     }
-  if (target.closest('#txFilterReset')) {
-    txSearchQuery = ''; txTypeFilter = 'ALL'; txDateFilter = '';
-    if ($('txSearch')) $('txSearch').value = '';
-    if ($('txFilterType')) $('txFilterType').value = 'ALL';
-    if ($('txFilterDate')) $('txFilterDate').value = '';
+if (target.closest('#txFilterReset')) {
+    txSearchQuery = String($('txSearch')?.value || '').trim();
+    txTypeFilter = String($('txFilterType')?.value || 'ALL');
+    txDateFilter = String($('txFilterDate')?.value || '').trim();
     renderTransactions();
+    if (!txSearchQuery && txTypeFilter === 'ALL' && !txDateFilter) {
+      $('txSearch')?.focus();
+    }
     return;
   }
   if (target.closest('#downloadReceiptBtn')) { downloadReceiptFile(); return; }
