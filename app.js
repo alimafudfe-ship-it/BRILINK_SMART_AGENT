@@ -2752,16 +2752,33 @@ function buildReportJpegBlob(data) {
       const storeName = ($('storeName')?.value || '').trim() || 'NAMA TOKO';
       const agentName = ($('agent')?.value || '').trim() || '-';
       const agentNo = ($('agentNo')?.value || '').trim() || '-';
-      const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
+const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
+      const formatIdDate = (raw) => {
+        const s = String(raw ?? '').trim();
+        if (!s) return '-';
+        const m = s.match(/^(\d{4})[-/](\d{1,2})[-/](\d{1,2})$/);
+        if (m) {
+          const dd = String(m[3]).padStart(2, '0');
+          const mm = String(m[2]).padStart(2, '0');
+          return `${dd}-${mm}-${m[1]}`;
+        }
+        return s.replace(/\//g, '-');
+      };
       const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
       const periodLabel = periodMap[d.period] || 'Harian';
+      const startFmt = formatIdDate(d.start);
+      const endFmt = formatIdDate(d.end);
+      const anchorRaw = String(d.anchor || d.start || '');
+      const anchorYm = anchorRaw.match(/^(\d{4})[-/](\d{1,2})/);
+      const monthFmt = anchorYm ? `${String(anchorYm[2]).padStart(2, '0')}-${anchorYm[1]}` : formatIdDate(anchorRaw);
+      const yearFmt = anchorRaw.slice(0, 4) || '-';
       const rangeLabel = d.period === 'daily'
-        ? `Tanggal ${d.start || '-'}`
+        ? `Tanggal ${startFmt}`
         : (d.period === 'weekly' || d.period === 'custom')
-          ? `${d.start || '-'} s.d. ${d.end || '-'}`
+          ? `${startFmt} s.d. ${endFmt}`
           : d.period === 'monthly'
-            ? `Bulan ${(d.anchor || d.start || '').slice(0, 7)}`
-            : `Tahun ${(d.anchor || d.start || '').slice(0, 4)}`;
+            ? `Bulan ${monthFmt}`
+            : `Tahun ${yearFmt}`;
 
       const rowsArr = Array.isArray(d.rows) ? d.rows : (Array.isArray(d.details) ? d.details : []);
       let cashIn = 0, cashOut = 0;
@@ -2883,7 +2900,7 @@ const measureTextW = (txt, size, bold = false) => {
         const tot = calcCustomerTotalCost(t);
         return [
           String(idx + 1),
-          String(t.date || '-'),
+          formatIdDate(t.date),
           String(t.customerName || '-'),
           { typeLines: [String(t.type || '-')], detLines: det ? [String(det)] : [] },
           money(t.amount),
@@ -2906,7 +2923,7 @@ const measureTextW = (txt, size, bold = false) => {
           rh,
           cells: [
             String(idx + 1),
-            String(t.date || '-'),
+            formatIdDate(t.date),
             nasLines,
             { typeLines, detLines },
             money(t.amount),
