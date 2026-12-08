@@ -2749,56 +2749,362 @@ function buildReportJpegBlob(data) {
   return new Promise((resolve, reject) => {
     try {
       const d = data || {};
-      const storeName = ($('storeName')?.value || '').trim() || 'BRILink Smart Agent';
+      const storeName = ($('storeName')?.value || '').trim() || 'NAMA TOKO';
       const agentName = ($('agent')?.value || '').trim() || '-';
-      const agentNo = ($('agentNo')?.value || '').trim();
-      const address = ($('address')?.value || '').trim();
-      const periodMap = {daily:'Harian',weekly:'Mingguan',monthly:'Bulanan',yearly:'Tahunan',custom:'Rentang Tanggal'};
-      const periodLabel = periodMap[d.period] || 'Laporan';
-      const range = d.period === 'daily' ? d.start : `${d.start || ''} s.d. ${d.end || ''}`;
-      const W = 1200, pad = 54, contentW = W - pad * 2;
-      const probe = document.createElement('canvas').getContext('2d');
-      const lines = [];
-      const add = (text, size=25, bold=false, gap=14) => {
-        const value = String(text ?? '-');
-        probe.font = `${bold?'bold ':''}${size}px Arial, sans-serif`;
-        const words = value.split(/\s+/); let line='';
-        for (const word of words) {
-          const test = line ? `${line} ${word}` : word;
-          if (probe.measureText(test).width > contentW && line) { lines.push({text:line,size,bold,gap}); line=word; }
-          else line=test;
-        }
-        lines.push({text:line,size,bold,gap});
-      };
-      add('LAPORAN TRANSAKSI', 38, true, 18);
-      add(storeName, 32, true, 10);
-      add(`Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`, 23, false, 6);
-      if (address) add(address, 21, false, 8);
-      add(`Periode: ${periodLabel} · ${range || '-'}`, 23, true, 22);
-      add(`Jumlah transaksi: ${Number(d.rows?.length)||0}`, 25, true, 8);
-      add(`Total nominal: ${money(d.volume)}`, 25, true, 8);
-      add(`Total biaya admin: ${money(d.totalAdm)}`, 25, true, 8);
-      add(`Total komisi agen: ${money(d.totalCom)}`, 25, true, 18);
-      add('RINCIAN JENIS TRANSAKSI', 27, true, 10);
-      Object.entries(d.groups || {}).forEach(([name,v]) => add(`${name}: ${v.count}x · Nominal ${money(v.amount)} · Admin ${money(v.adminFee)} · Komisi ${money(v.commission)}`, 20, false, 7));
-      add('DAFTAR TRANSAKSI', 27, true, 10);
-      (d.details || []).forEach((t,i) => {
-        const detail = formatTxDetail(t);
-        const total = calcCustomerTotalCost(t);
-        add(`${i+1}. ${t.date || '-'} · ${t.customerName || '-'} · ${t.type || '-'}${detail ? ` · ${detail}` : ''}`, 18, false, 4);
-        add(`   Nominal ${money(t.amount)} + Admin ${money(t.adminFee)} + Komisi ${money(t.commission)} = ${money(total)}`, 17, false, 9);
-      });
-      add('Dokumen ringkasan dari SMART AGENT.', 17, false, 0);
-      const H = 64 + lines.reduce((sum,l)=>sum + l.size*1.45 + l.gap,0) + 42;
-      const canvas = document.createElement('canvas'); canvas.width=W; canvas.height=H;
-      const c=canvas.getContext('2d'); c.fillStyle='#fff'; c.fillRect(0,0,W,H);
-      c.strokeStyle='#0b5da8'; c.lineWidth=5; c.strokeRect(18,18,W-36,H-36);
-      let y=64;
-      for (const l of lines) {
-        c.font=`${l.bold?'bold ':''}${l.size}px Arial, sans-serif`;
-        c.fillStyle=l.bold?'#0b3d68':'#263445'; c.textAlign='left';
-        c.fillText(l.text,pad,y); y += l.size*1.45 + l.gap;
+      const agentNo = ($('agentNo')?.value || '').trim() || '-';
+      const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
+      const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
+      const periodLabel = periodMap[d.period] || 'Harian';
+      const rangeLabel = d.period === 'daily'
+        ? `Tanggal ${d.start || '-'}`
+        : (d.period === 'weekly' || d.period === 'custom')
+          ? `${d.start || '-'} s.d. ${d.end || '-'}`
+          : d.period === 'monthly'
+            ? `Bulan ${(d.anchor || d.start || '').slice(0, 7)}`
+            : `Tahun ${(d.anchor || d.start || '').slice(0, 4)}`;
+
+      const rowsArr = Array.isArray(d.rows) ? d.rows : (Array.isArray(d.details) ? d.details : []);
+      let cashIn = 0, cashOut = 0;
+      for (const t of rowsArr) {
+        const amt = Number(t.amount) || 0, adm = Number(t.adminFee) || 0, com = Number(t.commission) || 0;
+        if (t.type === 'Tarik tunai') { cashOut += amt; cashIn += (adm + com); }
+        else { cashIn += (amt + adm + com); }
       }
+      const cashNet = cashIn - cashOut;
+
+      const W = 1240;
+      const padX = 36;
+      const contentW = W - padX * 2;
+      const probe = document.createElement('canvas').getContext('2d');
+
+      const wrapLines = (text, maxW, size, bold = false) => {
+        const raw = String(text ?? '-').trim();
+        if (!raw) return ['-'];
+        probe.font = `${bold ? 'bold ' : ''}${size}px Arial, sans-serif`;
+        const words = raw.split(/\s+/);
+        const out = [];
+        let cur = '';
+        for (const w of words) {
+          const test = cur ? `${cur} ${w}` : w;
+          if (probe.measureText(test).width > maxW && cur) {
+            out.push(cur);
+            cur = w;
+          } else {
+            cur = test;
+          }
+        }
+        if (cur) out.push(cur);
+        return out;
+      };
+
+      const kopLines = wrapLines(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 20, false);
+      const kopH = 38 + 30 + kopLines.length * 28 + 18;
+
+      const cardGap = 16;
+      const cardW = (contentW - cardGap) / 2;
+      const cardH = 88;
+      const cardsBlockH = cardH * 2 + cardGap + 42;
+
+      const cashBoxH = 54;
+      const cashBlockH = cashBoxH + 26;
+
+      const t1Cols = [
+        { label: 'No', w: 66, align: 'center' },
+        { label: 'Jenis transaksi', w: 418, align: 'left' },
+        { label: 'Jumlah', w: 120, align: 'right' },
+        { label: 'Nominal', w: 196, align: 'right' },
+        { label: 'Biaya admin', w: 184, align: 'right' },
+        { label: 'Komisi agen', w: 184, align: 'right' }
+      ];
+      const t1Entries = Object.entries(d.groups || {});
+      const t1HeaderH = 44;
+      const t1Rows = t1Entries.length ? t1Entries.map(([k, v], idx) => {
+        const c1 = wrapLines(k, t1Cols[1].w - 20, 20, false);
+        const maxLn = Math.max(1, c1.length);
+        const rh = Math.max(42, maxLn * 26 + 16);
+        return { rh, cells: [String(idx + 1), c1, String(v.count ?? 0), money(v.amount), money(v.adminFee), money(v.commission)] };
+      }) : [{ rh: 42, empty: true }];
+      const t1TotalH = 38 + t1HeaderH + t1Rows.reduce((s, r) => s + r.rh, 0) + 28;
+
+      const t2Cols = [
+        { label: 'No', w: 58, align: 'center' },
+        { label: 'Tanggal', w: 132, align: 'left' },
+        { label: 'Nasabah', w: 162, align: 'left' },
+        { label: 'Jenis & Tujuan / Keterangan', w: 328, align: 'left' },
+        { label: 'Nominal', w: 124, align: 'right' },
+        { label: 'Biaya admin', w: 112, align: 'right' },
+        { label: 'Komisi agen', w: 106, align: 'right' },
+        { label: 'Total Biaya', w: 86, align: 'right' }
+      ];
+      const scaleT2 = contentW / t2Cols.reduce((s, c) => s + c.w, 0);
+      t2Cols.forEach(c => { c.w = c.w * scaleT2; });
+
+      const detArr = Array.isArray(d.details) ? d.details : [];
+      const t2HeaderH = 46;
+      const t2Rows = detArr.length ? detArr.map((t, idx) => {
+        const det = formatTxDetail(t);
+        const tot = calcCustomerTotalCost(t);
+        const nasLines = wrapLines(t.customerName || '-', t2Cols[2].w - 16, 19, false);
+        const typeLines = wrapLines(t.type || '-', t2Cols[3].w - 16, 19, true);
+        const detLines = det ? wrapLines(det, t2Cols[3].w - 16, 17, false) : [];
+        const maxLn = Math.max(1, nasLines.length, typeLines.length + detLines.length);
+        const rh = Math.max(46, maxLn * 24 + 16);
+        return {
+          rh,
+          cells: [
+            String(idx + 1),
+            String(t.date || '-'),
+            nasLines,
+            { typeLines, detLines },
+            money(t.amount),
+            money(t.adminFee || 0),
+            money(t.commission || 0),
+            money(tot)
+          ]
+        };
+      }) : [{ rh: 42, empty: true }];
+      const t2TotalH = 38 + t2HeaderH + t2Rows.reduce((s, r) => s + r.rh, 0) + 46;
+
+      const totalH = 36 + kopH + cardsBlockH + cashBlockH + t1TotalH + t2TotalH + 24;
+      const canvas = document.createElement('canvas');
+      canvas.width = W;
+      canvas.height = totalH;
+      const c = canvas.getContext('2d');
+
+      c.fillStyle = '#ffffff';
+      c.fillRect(0, 0, W, totalH);
+      c.strokeStyle = '#0b5da8';
+      c.lineWidth = 4;
+      c.strokeRect(12, 12, W - 24, totalH - 24);
+
+      let y = 36;
+
+      // Kop surat agen
+      c.font = 'bold 28px Arial, sans-serif';
+      c.fillStyle = '#0b5da8';
+      c.textAlign = 'left';
+      c.fillText('Laporan Transaksi & Komisi — BRILink Smart Agent', padX, y + 24);
+      y += 38;
+
+      c.font = 'bold 23px Arial, sans-serif';
+      c.fillStyle = '#111827';
+      c.fillText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, padX, y + 20);
+      y += 30;
+
+      c.font = '20px Arial, sans-serif';
+      c.fillStyle = '#4b5563';
+      for (const kl of kopLines) {
+        c.fillText(kl, padX, y + 18);
+        y += 28;
+      }
+
+      y += 6;
+      c.strokeStyle = '#0b5da8';
+      c.lineWidth = 3;
+      c.beginPath();
+      c.moveTo(padX, y);
+      c.lineTo(padX + contentW, y);
+      c.stroke();
+      y += 5;
+      c.lineWidth = 1.2;
+      c.beginPath();
+      c.moveTo(padX, y);
+      c.lineTo(padX + contentW, y);
+      c.stroke();
+      y += 16;
+
+      // Judul & 4 kartu ringkasan
+      c.font = 'bold 23px Arial, sans-serif';
+      c.fillStyle = '#0b5da8';
+      c.fillText('Laporan transaksi, admin & komisi', padX, y + 20);
+      y += 34;
+
+      const metrics = [
+        { label: 'Jumlah transaksi', val: String(rowsArr.length) },
+        { label: 'Total nominal', val: money(d.volume) },
+        { label: 'Total biaya admin', val: money(d.totalAdm) },
+        { label: 'Total komisi agen', val: money(d.totalCom) }
+      ];
+      for (let i = 0; i < metrics.length; i++) {
+        const col = i % 2;
+        const row = Math.floor(i / 2);
+        const bx = padX + col * (cardW + cardGap);
+        const by = y + row * (cardH + cardGap);
+        c.fillStyle = '#f5f8fc';
+        c.fillRect(bx, by, cardW, cardH);
+        c.strokeStyle = '#c4d4e7';
+        c.lineWidth = 1.5;
+        c.strokeRect(bx, by, cardW, cardH);
+
+        c.font = '18px Arial, sans-serif';
+        c.fillStyle = '#4b5563';
+        c.textAlign = 'left';
+        c.fillText(metrics[i].label, bx + 20, by + 28);
+
+        c.font = 'bold 26px Arial, sans-serif';
+        c.fillStyle = '#0b5da8';
+        c.fillText(metrics[i].val, bx + 20, by + 68);
+      }
+      y += cardH * 2 + cardGap + 14;
+
+      // Rekap kas laci
+      c.fillStyle = '#eefaf3';
+      c.fillRect(padX, y, contentW, cashBoxH);
+      c.strokeStyle = '#2ea46f';
+      c.lineWidth = 1.5;
+      c.strokeRect(padX, y, contentW, cashBoxH);
+      c.font = 'bold 19px Arial, sans-serif';
+      c.fillStyle = '#095e43';
+      c.textAlign = 'left';
+      c.fillText(
+        `Rekap Kas Laci: Kas Masuk ${money(cashIn)}  |  Kas Keluar (Tarik Tunai) ${money(cashOut)}  |  Selisih Kas Bersih ${(cashNet < 0 ? '-' : '') + money(Math.abs(cashNet))}`,
+        padX + 18,
+        y + 34
+      );
+      y += cashBoxH + 24;
+
+      // Tabel 1: Rincian berdasarkan jenis transaksi
+      c.font = 'bold 22px Arial, sans-serif';
+      c.fillStyle = '#111827';
+      c.textAlign = 'left';
+      c.fillText('Rincian berdasarkan jenis transaksi', padX, y + 20);
+      y += 32;
+
+      let cx = padX;
+      for (const col of t1Cols) {
+        c.fillStyle = '#e1ecf9';
+        c.fillRect(cx, y, col.w, t1HeaderH);
+        c.strokeStyle = '#263244';
+        c.lineWidth = 1.3;
+        c.strokeRect(cx, y, col.w, t1HeaderH);
+        c.font = 'bold 19px Arial, sans-serif';
+        c.fillStyle = '#0b5da8';
+        const tx = col.align === 'right' ? cx + col.w - 12 : col.align === 'center' ? cx + col.w / 2 : cx + 12;
+        c.textAlign = col.align;
+        c.fillText(col.label, tx, y + 28);
+        cx += col.w;
+      }
+      y += t1HeaderH;
+
+      for (const r of t1Rows) {
+        if (r.empty) {
+          c.fillStyle = '#ffffff';
+          c.fillRect(padX, y, contentW, r.rh);
+          c.strokeStyle = '#263244';
+          c.lineWidth = 1.2;
+          c.strokeRect(padX, y, contentW, r.rh);
+          c.font = '19px Arial, sans-serif';
+          c.fillStyle = '#6b7280';
+          c.textAlign = 'center';
+          c.fillText('Belum ada transaksi pada periode ini.', padX + contentW / 2, y + 27);
+          y += r.rh;
+          continue;
+        }
+        cx = padX;
+        for (let ci = 0; ci < t1Cols.length; ci++) {
+          const col = t1Cols[ci];
+          c.fillStyle = '#ffffff';
+          c.fillRect(cx, y, col.w, r.rh);
+          c.strokeStyle = '#263244';
+          c.lineWidth = 1.2;
+          c.strokeRect(cx, y, col.w, r.rh);
+
+          const isBold = ci === 5;
+          c.font = `${isBold ? 'bold ' : ''}19px Arial, sans-serif`;
+          c.fillStyle = '#111827';
+          const tx = col.align === 'right' ? cx + col.w - 12 : col.align === 'center' ? cx + col.w / 2 : cx + 12;
+          c.textAlign = col.align;
+          if (Array.isArray(r.cells[ci])) {
+            const startTy = y + (r.rh - r.cells[ci].length * 26) / 2 + 20;
+            r.cells[ci].forEach((ln, li) => c.fillText(ln, tx, startTy + li * 26));
+          } else {
+            c.fillText(String(r.cells[ci]), tx, y + (r.rh + 13) / 2);
+          }
+          cx += col.w;
+        }
+        y += r.rh;
+      }
+      y += 26;
+
+      // Tabel 2: Rincian transaksi pada periode
+      c.font = 'bold 22px Arial, sans-serif';
+      c.fillStyle = '#111827';
+      c.textAlign = 'left';
+      c.fillText('Rincian transaksi pada periode', padX, y + 20);
+      y += 32;
+
+      cx = padX;
+      for (const col of t2Cols) {
+        c.fillStyle = '#e1ecf9';
+        c.fillRect(cx, y, col.w, t2HeaderH);
+        c.strokeStyle = '#263244';
+        c.lineWidth = 1.3;
+        c.strokeRect(cx, y, col.w, t2HeaderH);
+        c.font = 'bold 18px Arial, sans-serif';
+        c.fillStyle = '#0b5da8';
+        const tx = col.align === 'right' ? cx + col.w - 10 : col.align === 'center' ? cx + col.w / 2 : cx + 10;
+        c.textAlign = col.align;
+        c.fillText(col.label, tx, y + 29);
+        cx += col.w;
+      }
+      y += t2HeaderH;
+
+      for (const r of t2Rows) {
+        if (r.empty) {
+          c.fillStyle = '#ffffff';
+          c.fillRect(padX, y, contentW, r.rh);
+          c.strokeStyle = '#263244';
+          c.lineWidth = 1.2;
+          c.strokeRect(padX, y, contentW, r.rh);
+          c.font = '19px Arial, sans-serif';
+          c.fillStyle = '#6b7280';
+          c.textAlign = 'center';
+          c.fillText('Belum ada transaksi pada periode ini.', padX + contentW / 2, y + 27);
+          y += r.rh;
+          continue;
+        }
+        cx = padX;
+        for (let ci = 0; ci < t2Cols.length; ci++) {
+          const col = t2Cols[ci];
+          c.fillStyle = '#ffffff';
+          c.fillRect(cx, y, col.w, r.rh);
+          c.strokeStyle = '#263244';
+          c.lineWidth = 1.2;
+          c.strokeRect(cx, y, col.w, r.rh);
+
+          const tx = col.align === 'right' ? cx + col.w - 10 : col.align === 'center' ? cx + col.w / 2 : cx + 10;
+          c.textAlign = col.align;
+          if (ci === 2) {
+            c.font = '18px Arial, sans-serif';
+            c.fillStyle = '#111827';
+            const startTy = y + (r.rh - r.cells[ci].length * 24) / 2 + 19;
+            r.cells[ci].forEach((ln, li) => c.fillText(ln, tx, startTy + li * 24));
+          } else if (ci === 3) {
+            const { typeLines, detLines } = r.cells[ci];
+            const totalLines = typeLines.length + detLines.length;
+            let ty = y + (r.rh - totalLines * 23) / 2 + 18;
+            c.font = 'bold 18px Arial, sans-serif';
+            c.fillStyle = '#111827';
+            for (const tl of typeLines) { c.fillText(tl, tx, ty); ty += 23; }
+            c.font = '16.5px Arial, sans-serif';
+            c.fillStyle = '#4b5563';
+            for (const dl of detLines) { c.fillText(dl, tx, ty); ty += 23; }
+          } else {
+            c.font = `${ci === 7 ? 'bold ' : ''}18px Arial, sans-serif`;
+            c.fillStyle = '#111827';
+            c.fillText(String(r.cells[ci]), tx, y + (r.rh + 12) / 2);
+          }
+          cx += col.w;
+        }
+        y += r.rh;
+      }
+
+      y += 22;
+      c.font = '16px Arial, sans-serif';
+      c.fillStyle = '#6b7280';
+      c.textAlign = 'left';
+      c.fillText(`Dicetak melalui BRILink Smart Agent · ${new Date().toLocaleString('id-ID')}`, padX, y + 14);
+
       canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('Gagal membuat JPEG laporan')), 'image/jpeg', 0.94);
     } catch (err) { reject(err); }
   });
