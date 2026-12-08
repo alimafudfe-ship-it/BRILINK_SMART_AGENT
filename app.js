@@ -43,6 +43,7 @@ function getDefaultMultiBankProfiles() {
       storeName: '',
       agent: '',
       agentNo: '',
+      agentPhone: '',
       address: '',
       count: '30',
       theme: 'classic',
