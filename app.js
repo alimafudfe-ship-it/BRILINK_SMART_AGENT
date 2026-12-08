@@ -1584,10 +1584,10 @@ function render() {
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
-const domAgentPhone = ($('agentPhone')?.value ?? '').trim();
+const domAgentPhone = (($('agentPhone') || document.getElementById('agentPhone'))?.value ?? '').trim();
   const stateAgentPhone = (typeof v.agentPhone === 'string' ? v.agentPhone : '').trim();
   const agentPhoneVal = domAgentPhone || stateAgentPhone;
-  const agentPhoneEl = $('vAgentPhone');
+  const agentPhoneEl = $('vAgentPhone') || document.getElementById('vAgentPhone');
   if (agentPhoneEl) {
     agentPhoneEl.style.display = agentPhoneVal ? 'block' : 'none';
     agentPhoneEl.textContent = agentPhoneVal ? `No. Tlp: ${agentPhoneVal}` : '';
