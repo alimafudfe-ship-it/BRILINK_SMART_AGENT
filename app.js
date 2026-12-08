@@ -2629,8 +2629,16 @@ function getReportBounds() {
 }
 
 function updateReportPrintHeader() {
-  const storeEl = $('storeName'), agentEl = $('agent'), agentNoEl = $('agentNo'), phoneEl = $('agentPhone'), addrEl = $('address'), periodEl = $('reportPeriod'), rangeEl = $('reportRange');
-  if (!$('reportPrintTitle')) return;
+  const storeEl = $('storeName') || document.getElementById('storeName');
+  const agentEl = $('agent') || document.getElementById('agent');
+  const agentNoEl = $('agentNo') || document.getElementById('agentNo');
+  const phoneEl = $('agentPhone') || document.getElementById('agentPhone');
+  const addrEl = $('address') || document.getElementById('address');
+  const periodEl = $('reportPeriod') || document.getElementById('reportPeriod');
+  const rangeEl = $('reportRange') || document.getElementById('reportRange');
+  const titleEl = $('reportPrintTitle') || document.getElementById('reportPrintTitle');
+  const metaEl = $('reportPrintMeta') || document.getElementById('reportPrintMeta');
+  if (!titleEl || !metaEl) return;
   const storeName = (storeEl?.value || '').trim() || 'NAMA TOKO';
   const agentName = (agentEl?.value || '').trim() || '—';
   const agentNo = (agentNoEl?.value || '').trim();
@@ -2646,7 +2654,7 @@ function updateReportPrintHeader() {
   if ($('reportPrintStore')) {
     $('reportPrintStore').textContent = `${storeName} · Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`;
   }
-  $('reportPrintMeta').textContent = `${address ? `Alamat: ${address} · ` : ''}${agentPhone ? `No. Tlp: ${agentPhone} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
+metaEl.textContent = `${address ? `Alamat: ${address} · ` : ''}${agentPhone ? `No. Tlp: ${agentPhone} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
 }
 
 function applyCompactPrintClass() {
