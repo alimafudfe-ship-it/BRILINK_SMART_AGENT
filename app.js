@@ -2394,15 +2394,6 @@ function buildReceiptPdfBlob(ctx) {
 }
 
 async function generateReceiptAsset(ctx) {
-  const fmt = ($('receiptFormatSelect')?.value || 'jpeg').toLowerCase();
-  if (fmt === 'pdf') {
-    return {
-      blob: buildReceiptPdfBlob(ctx),
-      fileName: getReceiptFileName(ctx, 'pdf'),
-      mime: 'application/pdf',
-      label: 'PDF'
-    };
-  }
   const blob = await buildReceiptJpegBlob(ctx);
   return {
     blob,
