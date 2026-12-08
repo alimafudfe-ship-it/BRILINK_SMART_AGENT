@@ -1581,11 +1581,11 @@ function render() {
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
-  const agentPhoneVal = (v.agentPhone ?? $('agentPhone')?.value ?? '').trim();
-  const phoneEl = $('vPhone') || $('vAgentPhone');
-  if (phoneEl) {
-    phoneEl.textContent = agentPhoneVal ? `No. Tlp: ${agentPhoneVal}` : '';
-    phoneEl.style.display = agentPhoneVal ? '' : 'none';
+const agentPhoneVal = (v.agentPhone ?? $('agentPhone')?.value ?? '').trim();
+  const agentPhoneEl = $('vAgentPhone');
+  if (agentPhoneEl) {
+    agentPhoneEl.textContent = agentPhoneVal ? `No. Tlp: ${agentPhoneVal}` : '';
+    agentPhoneEl.style.display = agentPhoneVal ? '' : 'none';
   }
 const activeCardObj = (typeof activePreviewCard !== 'undefined' && activePreviewCard && (!currentCardId || !activePreviewCard.id || activePreviewCard.id === currentCardId))
     ? activePreviewCard
