@@ -1846,11 +1846,9 @@ async function save() {
     resetFormForNextNewCustomer(true);
     await refresh();
     await fillCustomerOptions(id);
-    if (goToTransaction) {
+if (goToTransaction) {
+      fill(item, 'preview');
       if ($('txCustomer')) $('txCustomer').value = id;
-      currentCardId = id;
-      await updateActiveCustomerBadge();
-      await renderCustomerHistory();
       setMobileNav('transactions');
       document.getElementById('txAmount')?.focus({preventScroll:true});
       document.getElementById('transactionPanel')?.scrollIntoView({behavior:'smooth',block:'start'});
