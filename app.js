@@ -2629,11 +2629,15 @@ function getReportBounds() {
 }
 
 function updateReportPrintHeader() {
-  const storeEl = $('storeName'), agentEl = $('agent'), agentNoEl = $('agentNo'), addrEl = $('address'), periodEl = $('reportPeriod'), rangeEl = $('reportRange');
+  const storeEl = $('storeName'), agentEl = $('agent'), agentNoEl = $('agentNo'), phoneEl = $('agentPhone'), addrEl = $('address'), periodEl = $('reportPeriod'), rangeEl = $('reportRange');
   if (!$('reportPrintTitle')) return;
   const storeName = (storeEl?.value || '').trim() || 'NAMA TOKO';
   const agentName = (agentEl?.value || '').trim() || '—';
   const agentNo = (agentNoEl?.value || '').trim();
+  let agentPhone = (phoneEl?.value || '').trim();
+  if (!agentPhone && typeof getActiveBankProfile === 'function') {
+    try { agentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
+  }
   const address = (addrEl?.value || '').trim();
   const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
@@ -2642,7 +2646,7 @@ function updateReportPrintHeader() {
   if ($('reportPrintStore')) {
     $('reportPrintStore').textContent = `${storeName} · Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`;
   }
-  $('reportPrintMeta').textContent = `${address ? `Alamat: ${address} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
+  $('reportPrintMeta').textContent = `${address ? `Alamat: ${address} · ` : ''}${agentPhone ? `No. Tlp: ${agentPhone} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
 }
 
 function applyCompactPrintClass() {
