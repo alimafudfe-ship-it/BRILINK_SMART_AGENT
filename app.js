@@ -2964,7 +2964,7 @@ const measureTextW = (txt, size, bold = false) => {
 
       let y = 36;
 
-      // Kop surat agen
+// Kop surat agen
       c.font = 'bold 28px Arial, sans-serif';
       c.fillStyle = '#0b5da8';
       c.textAlign = 'left';
@@ -2975,6 +2975,17 @@ const measureTextW = (txt, size, bold = false) => {
       c.fillStyle = '#111827';
       c.fillText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, padX, y + 20);
       y += 30;
+
+      let jpegAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
+      if (!jpegAgentPhone && typeof getActiveBankProfile === 'function') {
+        try { jpegAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
+      }
+      if (jpegAgentPhone) {
+        c.font = 'bold 20px Arial, sans-serif';
+        c.fillStyle = '#111827';
+        c.fillText(`No. Tlp: ${jpegAgentPhone}`, padX, y + 18);
+        y += 28;
+      }
 
       c.font = '20px Arial, sans-serif';
       c.fillStyle = '#4b5563';
