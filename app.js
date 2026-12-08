@@ -1638,7 +1638,13 @@ if ($('rewardClaimBanner')) {
       return `<button type="button" class="mark ${checked ? 'checked locked' : 'auto-locked'}" data-mark="${n}" aria-pressed="${checked}" title="${checked ? 'Sudah terisi otomatis dari transaksi' : 'Terkunci — otomatis terisi 1 kotak setiap kali simpan transaksi'}">${checked ? '✓' : n}</button>`;
     }).join('');
   }
-  if ($('checkedCount')) $('checkedCount').textContent = `${checkedMarks.length} dari ${max} tanda`;
+const checklistSummaryLabel = `${checkedMarks.length} dari ${max} tanda`;
+  if ($('checkedCount')) $('checkedCount').textContent = checklistSummaryLabel;
+  if ($('checklistCountText')) $('checklistCountText').textContent = checklistSummaryLabel;
+  if ($('vCheckedCount')) $('vCheckedCount').textContent = checklistSummaryLabel;
+  document.querySelectorAll('[data-checklist-count], .checklist-count').forEach(el => {
+    el.textContent = checklistSummaryLabel;
+  });
   if ($('resetChecklistBtn')) { $('resetChecklistBtn').classList.toggle('hidden', !(currentCardId && isFull)); }
   setChecklistExpanded(checklistExpanded);
   updateReportPrintHeader();
