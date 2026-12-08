@@ -2808,47 +2808,100 @@ function buildReportJpegBlob(data) {
       const cashBoxH = 54;
       const cashBlockH = cashBoxH + 26;
 
-      const t1Cols = [
-        { label: 'No', w: 66, align: 'center' },
-        { label: 'Jenis transaksi', w: 418, align: 'left' },
-        { label: 'Jumlah', w: 120, align: 'right' },
-        { label: 'Nominal', w: 196, align: 'right' },
-        { label: 'Biaya admin', w: 184, align: 'right' },
-        { label: 'Komisi agen', w: 184, align: 'right' }
+const measureTextW = (txt, size, bold = false) => {
+        probe.font = `${bold ? 'bold ' : ''}${size}px Arial, sans-serif`;
+        return probe.measureText(String(txt ?? '')).width;
+      };
+
+      const fitElasticCols = (colDefs, sampleRowsList, minW, padCell = 20) => {
+        const desired = colDefs.map((col, idx) => {
+          let maxW = measureTextW(col.label, 17.5, true) + padCell;
+          for (const rowVals of sampleRowsList) {
+            const val = rowVals[idx];
+            if (Array.isArray(val)) {
+              for (const ln of val) {
+                maxW = Math.max(maxW, measureTextW(ln, 17.5, false) + padCell);
+              }
+            } else if (val && typeof val === 'object') {
+              for (const ln of (val.typeLines || [])) maxW = Math.max(maxW, measureTextW(ln, 17.5, true) + padCell);
+              for (const ln of (val.detLines || [])) maxW = Math.max(maxW, measureTextW(ln, 16, false) + padCell);
+            } else {
+              maxW = Math.max(maxW, measureTextW(val, 17.5, false) + padCell);
+            }
+          }
+          return Math.max(minW[idx] || 60, maxW);
+        });
+        const sumDesired = desired.reduce((a, b) => a + b, 0);
+        if (sumDesired <= contentW) {
+          const extra = (contentW - sumDesired) / desired.length;
+          return colDefs.map((c, i) => ({ ...c, align: 'left', w: desired[i] + extra }));
+        }
+        const scale = contentW / sumDesired;
+        return colDefs.map((c, i) => ({ ...c, align: 'left', w: Math.max(48, desired[i] * scale) }));
+      };
+
+      const t1BaseCols = [
+        { label: 'No' },
+        { label: 'Jenis transaksi' },
+        { label: 'Jumlah' },
+        { label: 'Nominal' },
+        { label: 'Biaya admin' },
+        { label: 'Komisi agen' }
       ];
       const t1Entries = Object.entries(d.groups || {});
+      const t1Sample = t1Entries.map(([k, v], idx) => [
+        String(idx + 1),
+        String(k),
+        String(v.count ?? 0),
+        money(v.amount),
+        money(v.adminFee),
+        money(v.commission)
+      ]);
+      const t1Cols = fitElasticCols(t1BaseCols, t1Sample, [54, 180, 95, 145, 145, 145], 22);
       const t1HeaderH = 44;
       const t1Rows = t1Entries.length ? t1Entries.map(([k, v], idx) => {
-        const c1 = wrapLines(k, t1Cols[1].w - 20, 20, false);
+        const c1 = wrapLines(k, t1Cols[1].w - 18, 17.5, false);
         const maxLn = Math.max(1, c1.length);
-        const rh = Math.max(42, maxLn * 26 + 16);
+        const rh = Math.max(42, maxLn * 24 + 16);
         return { rh, cells: [String(idx + 1), c1, String(v.count ?? 0), money(v.amount), money(v.adminFee), money(v.commission)] };
       }) : [{ rh: 42, empty: true }];
       const t1TotalH = 38 + t1HeaderH + t1Rows.reduce((s, r) => s + r.rh, 0) + 28;
 
-      const t2Cols = [
-        { label: 'No', w: 58, align: 'center' },
-        { label: 'Tanggal', w: 132, align: 'left' },
-        { label: 'Nasabah', w: 162, align: 'left' },
-        { label: 'Jenis & Tujuan / Keterangan', w: 328, align: 'left' },
-        { label: 'Nominal', w: 124, align: 'right' },
-        { label: 'Biaya admin', w: 112, align: 'right' },
-        { label: 'Komisi agen', w: 106, align: 'right' },
-        { label: 'Total Biaya', w: 86, align: 'right' }
+      const t2BaseCols = [
+        { label: 'No' },
+        { label: 'Tanggal' },
+        { label: 'Nasabah' },
+        { label: 'Jenis & Tujuan / Keterangan' },
+        { label: 'Nominal' },
+        { label: 'Biaya admin' },
+        { label: 'Komisi agen' },
+        { label: 'Total Biaya' }
       ];
-      const scaleT2 = contentW / t2Cols.reduce((s, c) => s + c.w, 0);
-      t2Cols.forEach(c => { c.w = c.w * scaleT2; });
-
       const detArr = Array.isArray(d.details) ? d.details : [];
+      const t2Sample = detArr.map((t, idx) => {
+        const det = formatTxDetail(t);
+        const tot = calcCustomerTotalCost(t);
+        return [
+          String(idx + 1),
+          String(t.date || '-'),
+          String(t.customerName || '-'),
+          { typeLines: [String(t.type || '-')], detLines: det ? [String(det)] : [] },
+          money(t.amount),
+          money(t.adminFee || 0),
+          money(t.commission || 0),
+          money(tot)
+        ];
+      });
+      const t2Cols = fitElasticCols(t2BaseCols, t2Sample, [50, 118, 110, 210, 115, 115, 115, 125], 18);
       const t2HeaderH = 46;
       const t2Rows = detArr.length ? detArr.map((t, idx) => {
         const det = formatTxDetail(t);
         const tot = calcCustomerTotalCost(t);
-        const nasLines = wrapLines(t.customerName || '-', t2Cols[2].w - 16, 19, false);
-        const typeLines = wrapLines(t.type || '-', t2Cols[3].w - 16, 19, true);
-        const detLines = det ? wrapLines(det, t2Cols[3].w - 16, 17, false) : [];
+        const nasLines = wrapLines(t.customerName || '-', t2Cols[2].w - 14, 17.5, false);
+        const typeLines = wrapLines(t.type || '-', t2Cols[3].w - 14, 17.5, true);
+        const detLines = det ? wrapLines(det, t2Cols[3].w - 14, 16, false) : [];
         const maxLn = Math.max(1, nasLines.length, typeLines.length + detLines.length);
-        const rh = Math.max(46, maxLn * 24 + 16);
+        const rh = Math.max(46, maxLn * 23 + 16);
         return {
           rh,
           cells: [
@@ -2977,11 +3030,10 @@ function buildReportJpegBlob(data) {
         c.strokeStyle = '#263244';
         c.lineWidth = 1.3;
         c.strokeRect(cx, y, col.w, t1HeaderH);
-        c.font = 'bold 19px Arial, sans-serif';
+c.font = 'bold 17.5px Arial, sans-serif';
         c.fillStyle = '#0b5da8';
-        const tx = col.align === 'right' ? cx + col.w - 12 : col.align === 'center' ? cx + col.w / 2 : cx + 12;
-        c.textAlign = col.align;
-        c.fillText(col.label, tx, y + 28);
+        c.textAlign = 'left';
+        c.fillText(col.label, cx + 10, y + 28);
         cx += col.w;
       }
       y += t1HeaderH;
@@ -2993,10 +3045,10 @@ function buildReportJpegBlob(data) {
           c.strokeStyle = '#263244';
           c.lineWidth = 1.2;
           c.strokeRect(padX, y, contentW, r.rh);
-          c.font = '19px Arial, sans-serif';
+          c.font = '18px Arial, sans-serif';
           c.fillStyle = '#6b7280';
-          c.textAlign = 'center';
-          c.fillText('Belum ada transaksi pada periode ini.', padX + contentW / 2, y + 27);
+          c.textAlign = 'left';
+          c.fillText('Belum ada transaksi pada periode ini.', padX + 12, y + 27);
           y += r.rh;
           continue;
         }
@@ -3010,15 +3062,15 @@ function buildReportJpegBlob(data) {
           c.strokeRect(cx, y, col.w, r.rh);
 
           const isBold = ci === 5;
-          c.font = `${isBold ? 'bold ' : ''}19px Arial, sans-serif`;
+          c.font = `${isBold ? 'bold ' : ''}17.5px Arial, sans-serif`;
           c.fillStyle = '#111827';
-          const tx = col.align === 'right' ? cx + col.w - 12 : col.align === 'center' ? cx + col.w / 2 : cx + 12;
-          c.textAlign = col.align;
+          c.textAlign = 'left';
+          const tx = cx + 10;
           if (Array.isArray(r.cells[ci])) {
-            const startTy = y + (r.rh - r.cells[ci].length * 26) / 2 + 20;
-            r.cells[ci].forEach((ln, li) => c.fillText(ln, tx, startTy + li * 26));
+            const startTy = y + (r.rh - r.cells[ci].length * 24) / 2 + 19;
+            r.cells[ci].forEach((ln, li) => c.fillText(ln, tx, startTy + li * 24));
           } else {
-            c.fillText(String(r.cells[ci]), tx, y + (r.rh + 13) / 2);
+            c.fillText(String(r.cells[ci]), tx, y + (r.rh + 12) / 2);
           }
           cx += col.w;
         }
@@ -3040,11 +3092,10 @@ function buildReportJpegBlob(data) {
         c.strokeStyle = '#263244';
         c.lineWidth = 1.3;
         c.strokeRect(cx, y, col.w, t2HeaderH);
-        c.font = 'bold 18px Arial, sans-serif';
+        c.font = 'bold 17.5px Arial, sans-serif';
         c.fillStyle = '#0b5da8';
-        const tx = col.align === 'right' ? cx + col.w - 10 : col.align === 'center' ? cx + col.w / 2 : cx + 10;
-        c.textAlign = col.align;
-        c.fillText(col.label, tx, y + 29);
+        c.textAlign = 'left';
+        c.fillText(col.label, cx + 10, y + 29);
         cx += col.w;
       }
       y += t2HeaderH;
@@ -3056,10 +3107,10 @@ function buildReportJpegBlob(data) {
           c.strokeStyle = '#263244';
           c.lineWidth = 1.2;
           c.strokeRect(padX, y, contentW, r.rh);
-          c.font = '19px Arial, sans-serif';
+          c.font = '18px Arial, sans-serif';
           c.fillStyle = '#6b7280';
-          c.textAlign = 'center';
-          c.fillText('Belum ada transaksi pada periode ini.', padX + contentW / 2, y + 27);
+          c.textAlign = 'left';
+          c.fillText('Belum ada transaksi pada periode ini.', padX + 12, y + 27);
           y += r.rh;
           continue;
         }
@@ -3072,27 +3123,27 @@ function buildReportJpegBlob(data) {
           c.lineWidth = 1.2;
           c.strokeRect(cx, y, col.w, r.rh);
 
-          const tx = col.align === 'right' ? cx + col.w - 10 : col.align === 'center' ? cx + col.w / 2 : cx + 10;
-          c.textAlign = col.align;
+          const tx = cx + 10;
+          c.textAlign = 'left';
           if (ci === 2) {
-            c.font = '18px Arial, sans-serif';
+            c.font = '17.5px Arial, sans-serif';
             c.fillStyle = '#111827';
-            const startTy = y + (r.rh - r.cells[ci].length * 24) / 2 + 19;
-            r.cells[ci].forEach((ln, li) => c.fillText(ln, tx, startTy + li * 24));
+            const startTy = y + (r.rh - r.cells[ci].length * 23) / 2 + 18;
+            r.cells[ci].forEach((ln, li) => c.fillText(ln, tx, startTy + li * 23));
           } else if (ci === 3) {
             const { typeLines, detLines } = r.cells[ci];
             const totalLines = typeLines.length + detLines.length;
-            let ty = y + (r.rh - totalLines * 23) / 2 + 18;
-            c.font = 'bold 18px Arial, sans-serif';
+            let ty = y + (r.rh - totalLines * 22) / 2 + 17;
+            c.font = 'bold 17.5px Arial, sans-serif';
             c.fillStyle = '#111827';
-            for (const tl of typeLines) { c.fillText(tl, tx, ty); ty += 23; }
-            c.font = '16.5px Arial, sans-serif';
+            for (const tl of typeLines) { c.fillText(tl, tx, ty); ty += 22; }
+            c.font = '16px Arial, sans-serif';
             c.fillStyle = '#4b5563';
-            for (const dl of detLines) { c.fillText(dl, tx, ty); ty += 23; }
+            for (const dl of detLines) { c.fillText(dl, tx, ty); ty += 22; }
           } else {
-            c.font = `${ci === 7 ? 'bold ' : ''}18px Arial, sans-serif`;
+            c.font = `${ci === 7 ? 'bold ' : ''}17.5px Arial, sans-serif`;
             c.fillStyle = '#111827';
-            c.fillText(String(r.cells[ci]), tx, y + (r.rh + 12) / 2);
+            c.fillText(String(r.cells[ci]), tx, y + (r.rh + 11) / 2);
           }
           cx += col.w;
         }
