@@ -1540,7 +1540,8 @@ currentCardId = null;
 
 function fill(v, mode) {
   currentCardId = v.id || null;
-  if (mode === 'edit' || mode === 'new') {
+  activePreviewCard = (v && (v.customer || v.phone || v.id)) ? { ...v } : null;
+  if (mode === 'edit' || mode === 'new' || mode === 'preview') {
     cardFormMode = mode;
   } else {
     cardFormMode = currentCardId ? 'edit' : 'new';
