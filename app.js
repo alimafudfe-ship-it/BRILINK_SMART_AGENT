@@ -2063,32 +2063,8 @@ function normalizeWaPhone(rawPhone) {
   return digits;
 }
 
-function buildReceiptWaText(ctx) {
-  const { item, storeName, agentName, agentNo, address, markResult } = ctx;
-  const det = formatTxDetail(item);
-  const amt = Number(item.amount) || 0;
-  const adm = Number(item.adminFee) || 0;
-  const com = Number(item.commission) || 0;
-  const totalBiaya = amt + adm + com;
-  const lines = [
-    `*BUKTI CATATAN TRANSAKSI*`,
-    `*${storeName}*`,
-    `Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`,
-    ...(address ? [address] : []),
-    `Tanggal: ${item.date}`,
-    `--------------------------------`,
-    `Nasabah: *${item.customerName || '—'}*`,
-    `Jenis: ${item.type}`,
-    ...(det ? [`Tujuan / Ket.: ${det}`] : []),
-    `Nominal: ${money(amt)}`,
-    `Biaya Admin: ${money(adm)}`,
-    `Komisi Agen: ${money(com)}`,
-    `*Total Biaya: ${money(totalBiaya)}*`,
-    ...(markResult ? [`Progres Kartu: ${markResult.total}/${markResult.max}`] : []),
-    `--------------------------------`,
-    `_Catatan transaksi agen (bukan struk resmi bank)._`
-  ];
-  return lines.join('\n');
+function buildReceiptWaText() {
+  return '';
 }
 
 function buildReceiptHtml(item, card, markResult) {
