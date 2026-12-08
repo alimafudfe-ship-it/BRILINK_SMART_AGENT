@@ -1503,6 +1503,7 @@ function resetFormForNextNewCustomer(keepStoreIdentity = true) {
   let savedProfile = null;
   try { savedProfile = getActiveBankProfile(); } catch (e) {}
   const activeBankLabelNow = savedProfile?.bankDisplayName || savedProfile?.bankIdentity || 'BRI / BRILink';
+const curAgentPhone = (cur.agentPhone ?? $('agentPhone')?.value ?? '');
   const identity = keepStoreIdentity
     ? {
         ...(savedProfile || {}),
@@ -1510,6 +1511,7 @@ function resetFormForNextNewCustomer(keepStoreIdentity = true) {
         agent: (savedProfile?.agent || cur.agent || ''),
         bankIdentity: activeBankLabelNow,
         agentNo: (savedProfile?.agentNo || cur.agentNo || ''),
+        agentPhone: (savedProfile?.agentPhone || curAgentPhone || ''),
         address: (savedProfile?.address || cur.address || '')
       }
     : cur;
@@ -1522,6 +1524,7 @@ currentCardId = null;
     agent: keepStoreIdentity ? identity.agent : '',
     bankIdentity: keepStoreIdentity ? activeBankLabelNow : 'BRI / BRILink',
     agentNo: keepStoreIdentity ? identity.agentNo : '',
+    agentPhone: keepStoreIdentity ? (identity.agentPhone || '') : '',
     address: keepStoreIdentity ? identity.address : '',
     customer: '',
     phone: '',
@@ -1581,13 +1584,12 @@ function render() {
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
-const rawAgentPhone = (typeof v.agentPhone === 'string' && v.agentPhone.trim())
-    ? v.agentPhone
-    : ($('agentPhone')?.value || '');
-  const agentPhoneVal = String(rawAgentPhone).trim();
+const domAgentPhone = ($('agentPhone')?.value ?? '').trim();
+  const stateAgentPhone = (typeof v.agentPhone === 'string' ? v.agentPhone : '').trim();
+  const agentPhoneVal = domAgentPhone || stateAgentPhone;
   const agentPhoneEl = $('vAgentPhone');
   if (agentPhoneEl) {
-    agentPhoneEl.style.display = 'block';
+    agentPhoneEl.style.display = agentPhoneVal ? 'block' : 'none';
     agentPhoneEl.textContent = agentPhoneVal ? `No. Tlp: ${agentPhoneVal}` : '';
   }
 const activeCardObj = (typeof activePreviewCard !== 'undefined' && activePreviewCard && (!currentCardId || !activePreviewCard.id || activePreviewCard.id === currentCardId))
