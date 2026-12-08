@@ -1647,6 +1647,7 @@ const checklistSummaryLabel = `${checkedMarks.length} dari ${max} tanda`;
     el.textContent = checklistSummaryLabel;
   });
   if ($('resetChecklistBtn')) { $('resetChecklistBtn').classList.toggle('hidden', !(currentCardId && isFull)); }
+if ($('progressText')) $('progressText').textContent = `${checkedMarks.length} dari ${max} tanda`;
   setChecklistExpanded(checklistExpanded);
   updateReportPrintHeader();
 }
