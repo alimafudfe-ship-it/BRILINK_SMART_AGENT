@@ -2823,9 +2823,34 @@ async function sendReportViaWa() {
   const target = getSelectedReportTarget();
   if (!lastReportData) await renderReport();
   if (!lastReportData) { showToast('Belum ada data laporan untuk dikirim.', 'warn'); return; }
+  const reportRows = Array.isArray(lastReportData.rows) ? lastReportData.rows : [];
+  let cashIn = 0;
+  let cashOut = 0;
+  for (const t of reportRows) {
+    const amt = Number(t.amount) || 0;
+    const adm = Number(t.adminFee) || 0;
+    const com = Number(t.commission) || 0;
+    if (t.type === 'Tarik tunai') {
+      cashOut += amt;
+      cashIn += (adm + com);
+    } else {
+      cashIn += (amt + adm + com);
+    }
+  }
+  const netCash = cashIn - cashOut;
+  const periodMap = { daily: 'Harian', weekly: 'Mingguan', monthly: 'Bulanan', yearly: 'Tahunan', custom: 'Rentang Tanggal' };
+  const periodLabel = periodMap[lastReportData.period] || 'Laporan';
   const blob = await buildReportJpegBlob(lastReportData);
   const fileName = getReportJpegFileName();
-  const caption = `Laporan transaksi ${lastReportData.start || ''} s.d. ${lastReportData.end || ''} — file JPEG terlampir.`;
+  const caption = [
+    `*Laporan Keuangan Agen (${periodLabel})*`,
+    `Periode: ${lastReportData.start || '-'} s.d. ${lastReportData.end || '-'}`,
+    `Pemasukan (Kas Masuk): ${money(cashIn)}`,
+    `Pengeluaran (Kas Keluar): ${money(cashOut)}`,
+    `Selisih Kas Bersih: ${(netCash < 0 ? '-' : '') + money(Math.abs(netCash))}`,
+    `Biaya Admin: ${money(lastReportData.totalAdm)} | Komisi: ${money(lastReportData.totalCom)}`,
+    `File JPEG terlampir.`
+  ].join('\n');
   if (target.mode === 'both') {
     const owner = normalizeWaPhone(ownerWaPhone), staff = normalizeWaPhone(staffWaPhone);
     if (!owner && !staff) { showToast('Isi nomor HP Pemilik dan/atau HP Karyawan terlebih dahulu.', 'warn'); return; }
