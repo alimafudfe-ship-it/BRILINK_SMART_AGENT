@@ -1580,7 +1580,12 @@ function render() {
   if ($('vStore')) $('vStore').textContent = v.storeName || 'NAMA TOKO';
   if ($('vAgent')) $('vAgent').textContent = 'Agen: ' + (v.agent || '—');
   if ($('vAddress')) $('vAddress').textContent = v.address || 'Alamat agen';
-  if ($('vCustomer')) $('vCustomer').textContent = v.customer || 'Nama Nasabah';
+const activeCardObj = (typeof activePreviewCard !== 'undefined' && activePreviewCard && (!currentCardId || !activePreviewCard.id || activePreviewCard.id === currentCardId))
+    ? activePreviewCard
+    : null;
+  const previewCustomer = (v.customer || '').trim() || (activeCardObj?.customer || '').trim();
+  const previewPhone = (v.phone || '').trim() || (activeCardObj?.phone || '').trim();
+  if ($('vCustomer')) $('vCustomer').textContent = previewCustomer || 'Nama Nasabah';
   if ($('vAgentNo')) $('vAgentNo').textContent = v.agentNo || '—';
 if ($('vBrandFooter')) $('vBrandFooter').textContent = getCardFooterBrandLabel();
   const activeBankRaw = (v.bankIdentity || getActiveBankLabel() || 'BRI').trim();
@@ -1602,13 +1607,13 @@ if ($('vBankLinkTag')) {
       '<svg style="width:100%;height:100%;display:block" '
     );
   }
-  if ($('vPhone')) $('vPhone').textContent = v.phone || '—';
+  if ($('vPhone')) $('vPhone').textContent = previewPhone || '—';
   if ($('vCycleTarget')) $('vCycleTarget').textContent = `${checkedMarks.length} / ${max} Transaksi`;
   if ($('vReward')) $('vReward').textContent = v.reward;
   if ($('vSlogan')) $('vSlogan').textContent = v.slogan;
   if ($('card')) $('card').className = 'card ' + (v.theme === 'classic' ? '' : v.theme);
 const rewardDetail = (v.reward || '').trim() || 'sesuai ketentuan agen';
-  const customerName = (v.customer || '').trim() || 'nasabah';
+  const customerName = previewCustomer || 'nasabah';
   const fullRewardNotice = `🎁 Bukti checklist penuh (${checkedMarks.length}/${max} transaksi)! Reward "${rewardDetail}" siap diserahkan ke ${customerName}.`;
 
 if ($('rewardClaimBanner')) {
