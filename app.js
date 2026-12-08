@@ -248,7 +248,7 @@ const TX_META_CONFIG = {
   'Lainnya': { label1: 'Kategori keperluan', type1: 'text', placeholder1: 'Contoh: Kirim paket / administrasi', label2: 'Nomor referensi / keterangan', placeholder2: 'Nomor referensi / catatan' }
 };
 
-const fields = ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
+const fields = ['bankIdentity', 'storeName', 'agent', 'agentNo', 'agentPhone', 'address', 'customer', 'phone', 'count', 'theme', 'reward', 'slogan'];
 const AGENT_NO_PREFIX = {
   'BRI / BRILink': 'BRILINK',
   BRI: 'BRILINK',
