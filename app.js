@@ -1559,6 +1559,10 @@ const keepLeftEmpty = (cardFormMode === 'preview');
     }
     el.value = v[k] ?? (k === 'bankIdentity' ? 'BRI / BRILink' : k === 'count' ? '30' : k === 'theme' ? 'classic' : k === 'reward' ? 'Kumpulkan tanda sesuai ketentuan agen' : k === 'slogan' ? 'Terima kasih telah menjadi nasabah kami' : '');
   });
+if (cardFormMode === 'preview') {
+    if ($('customer')) $('customer').value = '';
+    if ($('phone')) $('phone').value = '';
+  }
   updateCardFormModeUi();
   syncAgentNumberPrefix(false);
   render();
@@ -1738,12 +1742,13 @@ async function autoAdvanceCustomerMark(customerId) {
   return { card, addedMark, total: existing.length, max };
 }
 
-async function selectActiveCustomerById(id, switchToTx = false, mode = 'edit') {
+async function selectActiveCustomerById(id, switchToTx = false, mode = 'preview') {
   if (!id) return;
   const c = await getOne('cards', id);
   if (!c) return;
-  fill(c, mode);
-  if (mode === 'edit') { setCardFormExpanded(true); }
+  const effectiveMode = switchToTx ? 'preview' : mode;
+  fill(c, effectiveMode);
+  if (effectiveMode === 'edit') { setCardFormExpanded(true); }
   if (switchToTx) setRightTab('transactions');
 }
 
