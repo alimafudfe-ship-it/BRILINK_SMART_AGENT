@@ -1639,6 +1639,7 @@ if ($('rewardClaimBanner')) {
     }).join('');
   }
 const checklistSummaryLabel = `${checkedMarks.length} dari ${max} tanda`;
+  if ($('progressText')) $('progressText').textContent = checklistSummaryLabel;
   if ($('checkedCount')) $('checkedCount').textContent = checklistSummaryLabel;
   if ($('checklistCountText')) $('checklistCountText').textContent = checklistSummaryLabel;
   if ($('vCheckedCount')) $('vCheckedCount').textContent = checklistSummaryLabel;
