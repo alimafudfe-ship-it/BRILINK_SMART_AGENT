@@ -54,11 +54,13 @@ function getDefaultMultiBankProfiles() {
   };
 }
 function saveAllAgentProfiles(profiles) {
-  try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
+  try {
+    localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(profiles));
+  } catch (e) {}
 }
+
 function normalizeBankSelectValue(rawBank) {
-  return normalizeBankSelectValue(rawBank);
-  const v = String(rawName || '').trim();
+  const v = String(rawBank || '').trim();
   const up = v.toUpperCase();
   if (!v || up === 'BRI' || up === 'BRILINK' || up === 'BRI / BRILINK') return 'BRI / BRILink';
   if (up === 'MANDIRI' || up === 'BANK MANDIRI') return 'Bank Mandiri';
