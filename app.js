@@ -1321,7 +1321,10 @@ function loadAgentProfile(profile) {
   });
 syncAgentNumberPrefix(true);
   render();
-  setAgentProfileCollapsed(Boolean(profile.storeName && profile.agent && profile.agentNo && profile.address), false);
+  setAgentProfileCollapsed(
+  Boolean(profile.storeName && profile.agent && profile.agentNo && profile.agentPhone && profile.address),
+  false
+);
   return true;
 }
 function renderBankSelectorOptions() {
