@@ -3496,6 +3496,28 @@ function buildReportPdfBlob(reportData) {
     drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
     y -= 11.5;
   }
+  for (const al of addrLines) {
+    drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
+    y -= 11.5;
+  }
+
+  const activeBank = typeof getActiveBankProfile === 'function' ? getActiveBankProfile() : null;
+  const agentPhone = String(
+    activeBank?.agentPhone ??
+    activeBank?.phone ??
+    $('agentPhone')?.value ??
+    ''
+  ).trim();
+  if (agentPhone) {
+    const phoneLines = wrapPdfByWidth(`No. Telp: ${agentPhone}`, contentW, 8.8, false);
+    for (const pl of phoneLines) {
+      drawText(pl, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
+      y -= 11.5;
+    }
+  }
+
+  y -= 2;
+  drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
   y -= 2;
   drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
   y -= 3;
