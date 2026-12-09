@@ -3067,7 +3067,7 @@ const measureTextW = (txt, size, bold = false) => {
       c.fillText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, padX, y + 20);
       y += 30;
 
-c.font = '20px Arial, sans-serif';
+      c.font = '20px Arial, sans-serif';
       c.fillStyle = '#4b5563';
       for (const kl of kopLines) {
         c.fillText(kl, padX, y + 18);
@@ -3075,14 +3075,13 @@ c.font = '20px Arial, sans-serif';
       }
 
       if (phoneLines.length) {
-        c.font = 'bold 20px Arial, sans-serif';
-        c.fillStyle = '#111827';
+        c.font = '20px Arial, sans-serif';
+        c.fillStyle = '#4b5563';
         for (const pl of phoneLines) {
           c.fillText(pl, padX, y + 18);
           y += 28;
         }
       }
-
       y += 6;
       c.strokeStyle = '#0b5da8';
       c.lineWidth = 3;
