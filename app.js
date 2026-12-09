@@ -2651,14 +2651,10 @@ function updateReportPrintHeader() {
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
   const rangeText = (rangeEl?.textContent || '').trim() || localToday();
   $('reportPrintTitle').textContent = 'Laporan Transaksi & Komisi — BRILink Smart Agent';
-if ($('reportPrintStore')) {
+  if ($('reportPrintStore')) {
     $('reportPrintStore').textContent = `${storeName} · Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`;
   }
-  const phoneEl = $('reportPrintPhone');
-  if (phoneEl) {
-    const hp = ($('agentPhone')?.value || '').trim();
-    phoneEl.textContent = hp ? `No. HP: ${hp}` : '';
-  }
+metaEl.textContent = `${address ? `Alamat: ${address} · ` : ''}${agentPhone ? `No. Tlp: ${agentPhone} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
 }
 
 function applyCompactPrintClass() {
@@ -4068,21 +4064,13 @@ if (target.closest('#printBtn')) { triggerPrint('card'); return; }
     triggerPrint('report');
     return;
   }
-if (target.closest('#reportPdfDownloadBtn')) {
+  if (target.closest('#reportPdfDownloadBtn')) {
     const menu = document.getElementById('reportActionMenu');
     const toggleBtn = document.getElementById('reportWaBtn');
     if (menu) menu.style.display = 'none';
     if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
     downloadReportPdfOnly();
     return;
-  }
-  if (!target.closest('#reportActionMenuWrap')) {
-    const menu = document.getElementById('reportActionMenu');
-    const toggleBtn = document.getElementById('reportWaBtn');
-    if (menu && menu.style.display === 'flex') {
-      menu.style.display = 'none';
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-    }
   }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
