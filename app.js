@@ -116,9 +116,11 @@ cleaned[keepId] = {
         };
       });
 
-      if (changed) {
+if (changed) {
         saveAllAgentProfiles(cleaned);
-        try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId); } catch (e) {}
+        const keepId = cleaned[activeBankId] ? activeBankId : (Object.keys(cleaned)[0] || 'bank-bri');
+        activeBankId = keepId;
+        try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, keepId); } catch (e) {}
       }
       return cleaned;
     }
@@ -170,9 +172,18 @@ function getCardFooterBrandLabel() {
   return `${cleanBank} SMART AGENT`;
 }
 function setActiveBankId(value, persist = true) {
+  if (!value) return;
+  activeBankId = value;
+  if (persist) {
+    try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, value); } catch (e) {}
+  }
   const profiles = readAgentProfiles();
-  activeBankId = profiles[value] ? value : (Object.keys(profiles)[0] || 'bank-bri');
-  if (persist) { try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId); } catch (e) {} }
+  if (!profiles[value]) {
+    activeBankId = Object.keys(profiles)[0] || 'bank-bri';
+    if (persist) {
+      try { localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId); } catch (e) {}
+    }
+  }
 }
 function recordBankId(name, row) {
   const explicit = row?.bankId;
