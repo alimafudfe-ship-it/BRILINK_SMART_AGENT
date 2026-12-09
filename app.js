@@ -4891,6 +4891,104 @@ const savedProfiles = readAgentProfiles();
   setTimeout(enhanceWaRecipientUi, 300);
 })();
 
+(() => {
+  const SNAPSHOT_KEY = 'brilink_bank_store_profiles_v1';
+  let lastBankKey = '';
+
+  const getBankKey = () => {
+    const bankTitle =
+      document.querySelector('[class*="bank"], [id*="bank"], h2, h3, strong')?.textContent || '';
+    const agentNoVal = document.querySelector('#agentNo, [name="agentNo"]')?.value || '';
+    const badgeText = Array.from(document.querySelectorAll('div, span, p'))
+      .map((el) => (el.textContent || '').trim())
+      .find((t) => /^(BRI|BNI|MANDIRI|BCA|BSI|BTN|CIMB)/i.test(t) && t.length < 40) || '';
+    return `${badgeText}__${agentNoVal}__${bankTitle.slice(0, 30)}`.trim();
+  };
+
+  const getStoreFields = () => {
+    const inputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type]), textarea'));
+    const byIdOrName = (keys) =>
+      inputs.find((el) =>
+        keys.some((k) => new RegExp(k, 'i').test(`${el.id || ''} ${el.name || ''} ${el.placeholder || ''}`))
+      );
+
+    return {
+      storeName: byIdOrName(['storeName', 'nama.?toko', 'toko']),
+      agentName: byIdOrName(['agentName', 'nama.?agen']),
+      agentPhone: byIdOrName(['agentPhone', 'no.?tlp', 'no.?hp', 'telepon']),
+      address: byIdOrName(['address', 'alamat'])
+    };
+  };
+
+  const readSnapshots = () => {
+    try {
+      return JSON.parse(localStorage.getItem(SNAPSHOT_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  };
+
+  const writeSnapshots = (obj) => {
+    localStorage.setItem(SNAPSHOT_KEY, JSON.stringify(obj));
+  };
+
+  const syncBankStoreFields = () => {
+    const currentKey = getBankKey();
+    if (!currentKey) return;
+
+    const fields = getStoreFields();
+    if (!fields.storeName && !fields.agentName && !fields.agentPhone && !fields.address) return;
+
+    if (!lastBankKey) {
+      lastBankKey = currentKey;
+      return;
+    }
+
+    if (currentKey !== lastBankKey) {
+      const snaps = readSnapshots();
+      // Simpan dulu data toko bank sebelumnya jika ada
+      snaps[lastBankKey] = {
+        storeName: fields.storeName ? fields.storeName.value : '',
+        agentName: fields.agentName ? fields.agentName.value : '',
+        agentPhone: fields.agentPhone ? fields.agentPhone.value : '',
+        address: fields.address ? fields.address.value : ''
+      };
+      writeSnapshots(snaps);
+
+      // Kosongkan data toko untuk bank yang baru dipilih (atau isi jika bank tsb sudah pernah punya data tersimpan)
+      const nextData = snaps[currentKey] || {
+        storeName: '',
+        agentName: '',
+        agentPhone: '',
+        address: ''
+      };
+
+      [
+        [fields.storeName, nextData.storeName],
+        [fields.agentName, nextData.agentName],
+        [fields.agentPhone, nextData.agentPhone],
+        [fields.address, nextData.address]
+      ].forEach(([el, val]) => {
+        if (!el) return;
+        el.value = val;
+        el.dispatchEvent(new Event('input', { bubbles: true }));
+        el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+
+      lastBankKey = currentKey;
+    }
+  };
+
+  document.addEventListener('click', () => {
+    setTimeout(syncBankStoreFields, 80);
+    setTimeout(syncBankStoreFields, 250);
+  });
+  document.addEventListener('change', () => {
+    setTimeout(syncBankStoreFields, 80);
+  });
+  setInterval(syncBankStoreFields, 600);
+})();
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
 } else {
