@@ -1281,11 +1281,10 @@ function saveAgentProfileFromForm(v = values()) {
   saveAllAgentProfiles(profiles);
   updateActiveBankUi(false);
 
-  setAgentProfileCollapsed(
-    Boolean(updated.storeName && updated.agent && updated.agentNo && updated.address),
+setAgentProfileCollapsed(
+    Boolean(updated.storeName && updated.agent && updated.agentNo && updated.agentPhone && updated.address),
     false
   );
-
   return updated;
 }
 
@@ -4099,10 +4098,10 @@ if (target.closest('#txFilterReset')) {
     const collapsed = $('agentProfileFields')?.classList.contains('profile-fields-hidden');
     if (collapsed) setAgentProfileCollapsed(false, true);
     else {
-      const p = saveAgentProfileFromForm(values());
-      if (!p.storeName || !p.agent || !p.agentNo || !p.address) {
+const p = saveAgentProfileFromForm(values());
+      if (!p.storeName || !p.agent || !p.agentNo || !p.agentPhone || !p.address) {
         setAgentProfileCollapsed(false, false);
-        showToast('Lengkapi nama toko, nama agen, dan alamat terlebih dahulu.', 'error');
+        showToast('Lengkapi nama toko, nama agen, no. agen, no. tlp, dan alamat terlebih dahulu.', 'error');
         return;
       }
       showToast('Profil toko & agen tersimpan dan akan dipakai untuk nasabah berikutnya.', 'success');
@@ -4590,9 +4589,9 @@ const savedProfiles = readAgentProfiles();
     if (savedProfiles.conventional || savedProfiles.syariah) {
       loadAgentProfile(savedProfiles[activeBankId] || (activeBankId === 'syariah' ? {bankIdentity:'BSI'} : {bankIdentity:'BRI / BRILink'}));
       try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(savedProfiles)); } catch (e) {}
-    } else if (remainingCards.length > 0) {
+} else if (remainingCards.length > 0) {
       const latest = remainingCards[0], legacyProfile = {};
-      ['bankIdentity','storeName','agent','agentNo','address','count','theme','reward','slogan'].forEach(k => { if (latest[k] !== undefined) legacyProfile[k] = latest[k]; });
+      ['bankIdentity','storeName','agent','agentNo','agentPhone','address','count','theme','reward','slogan'].forEach(k => { if (latest[k] !== undefined) legacyProfile[k] = latest[k]; });
       loadAgentProfile(legacyProfile);
       if (legacyProfile.storeName && legacyProfile.agent) saveAgentProfileFromForm(legacyProfile);
     }
