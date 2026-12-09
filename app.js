@@ -3402,10 +3402,21 @@ function buildReportPdfBlob(reportData) {
   y -= 15;
   drawText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, marginL, y, { size: 10.5, bold: true, color: [0.07, 0.1, 0.16] });
   y -= 13;
-  const addrLines = wrapPdfByWidth(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 8.8, false);
+const addrLines = wrapPdfByWidth(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 8.8, false);
   for (const al of addrLines) {
     drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
     y -= 11.5;
+  }
+  let pdfAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
+  if (!pdfAgentPhone && typeof getActiveBankProfile === 'function') {
+    try { pdfAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
+  }
+  if (pdfAgentPhone) {
+    const phoneLines = wrapPdfByWidth(`No. Tlp: ${pdfAgentPhone}`, contentW, 8.8, false);
+    for (const pl of phoneLines) {
+      drawText(pl, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
+      y -= 11.5;
+    }
   }
   y -= 2;
   drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
