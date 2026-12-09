@@ -4037,10 +4037,49 @@ if (target.closest('#txFilterReset')) {
     }
     return;
   }
-  if (target.closest('#printBtn')) { triggerPrint('card'); return; }
-  if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
-  if (target.closest('#reportPdfDownloadBtn')) { downloadReportPdfOnly(); return; }
-  if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
+if (target.closest('#printBtn')) { triggerPrint('card'); return; }
+  if (target.closest('#reportWaBtn')) {
+    const menu = document.getElementById('reportActionMenu');
+    const toggleBtn = target.closest('#reportWaBtn');
+    if (menu) {
+      const isOpen = menu.style.display === 'flex';
+      menu.style.display = isOpen ? 'none' : 'flex';
+      toggleBtn.setAttribute('aria-expanded', String(!isOpen));
+    }
+    return;
+  }
+  if (target.closest('#reportMenuWaBtn')) {
+    const menu = document.getElementById('reportActionMenu');
+    const toggleBtn = document.getElementById('reportWaBtn');
+    if (menu) menu.style.display = 'none';
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+    sendReportViaWa();
+    return;
+  }
+  if (target.closest('#reportPrintBtn')) {
+    const menu = document.getElementById('reportActionMenu');
+    const toggleBtn = document.getElementById('reportWaBtn');
+    if (menu) menu.style.display = 'none';
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+    triggerPrint('report');
+    return;
+  }
+if (target.closest('#reportPdfDownloadBtn')) {
+    const menu = document.getElementById('reportActionMenu');
+    const toggleBtn = document.getElementById('reportWaBtn');
+    if (menu) menu.style.display = 'none';
+    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+    downloadReportPdfOnly();
+    return;
+  }
+  if (!target.closest('#reportActionMenuWrap')) {
+    const menu = document.getElementById('reportActionMenu');
+    const toggleBtn = document.getElementById('reportWaBtn');
+    if (menu && menu.style.display === 'flex') {
+      menu.style.display = 'none';
+      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
+    }
+  }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
     $('customer')?.focus();
