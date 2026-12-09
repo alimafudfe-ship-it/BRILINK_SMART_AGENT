@@ -3496,10 +3496,6 @@ function buildReportPdfBlob(reportData) {
     drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
     y -= 11.5;
   }
-  for (const al of addrLines) {
-    drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
-    y -= 11.5;
-  }
 
   const activeBank = typeof getActiveBankProfile === 'function' ? getActiveBankProfile() : null;
   const agentPhone = String(
