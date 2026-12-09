@@ -2651,10 +2651,14 @@ function updateReportPrintHeader() {
   const periodLabel = periodMap[periodEl?.value || 'daily'] || 'Harian';
   const rangeText = (rangeEl?.textContent || '').trim() || localToday();
   $('reportPrintTitle').textContent = 'Laporan Transaksi & Komisi — BRILink Smart Agent';
-  if ($('reportPrintStore')) {
+if ($('reportPrintStore')) {
     $('reportPrintStore').textContent = `${storeName} · Agen: ${agentName}${agentNo ? ` (${agentNo})` : ''}`;
   }
-metaEl.textContent = `${address ? `Alamat: ${address} · ` : ''}${agentPhone ? `No. Tlp: ${agentPhone} · ` : ''}Periode ${periodLabel}: ${rangeText} · Dicetak: ${new Date().toLocaleString('id-ID')}`;
+  const phoneEl = $('reportPrintPhone');
+  if (phoneEl) {
+    const hp = ($('agentPhone')?.value || '').trim();
+    phoneEl.textContent = hp ? `No. HP: ${hp}` : '';
+  }
 }
 
 function applyCompactPrintClass() {
