@@ -2971,26 +2971,26 @@ const measureTextW = (txt, size, bold = false) => {
       c.fillText('Laporan Transaksi & Komisi — BRILink Smart Agent', padX, y + 24);
       y += 38;
 
-      c.font = 'bold 23px Arial, sans-serif';
+c.font = 'bold 23px Arial, sans-serif';
       c.fillStyle = '#111827';
       c.fillText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, padX, y + 20);
       y += 30;
+
+      c.font = '20px Arial, sans-serif';
+      c.fillStyle = '#4b5563';
+      for (const kl of kopLines) {
+        c.fillText(kl, padX, y + 18);
+        y += 28;
+      }
 
       let jpegAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
       if (!jpegAgentPhone && typeof getActiveBankProfile === 'function') {
         try { jpegAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
       }
       if (jpegAgentPhone) {
-        c.font = 'bold 20px Arial, sans-serif';
-        c.fillStyle = '#111827';
+        c.font = '20px Arial, sans-serif';
+        c.fillStyle = '#4b5563';
         c.fillText(`No. Tlp: ${jpegAgentPhone}`, padX, y + 18);
-        y += 28;
-      }
-
-      c.font = '20px Arial, sans-serif';
-      c.fillStyle = '#4b5563';
-      for (const kl of kopLines) {
-        c.fillText(kl, padX, y + 18);
         y += 28;
       }
 
