@@ -84,13 +84,14 @@ function readAgentProfiles() {
           // Gabungkan data yang terisi ke profil pertama agar tidak dobel (BRI -> BRI / BRILink, BSI dobel -> 1 BSI)
           const keepId = seenNameKey[dedupKey];
           const existing = cleaned[keepId];
-          cleaned[keepId] = {
-            ...existing,
-            storeName: existing.storeName || p.storeName || '',
-            agent: existing.agent || p.agent || '',
-            agentNo: existing.agentNo || p.agentNo || '',
-            address: existing.address || p.address || ''
-          };
+cleaned[keepId] = {
+  ...existing,
+  storeName: existing.storeName || p.storeName || '',
+  agent: existing.agent || p.agent || '',
+  agentNo: existing.agentNo || p.agentNo || '',
+  agentPhone: existing.agentPhone || p.agentPhone || '',
+  address: existing.address || p.address || ''
+};
           if (activeBankId === key) activeBankId = keepId;
           changed = true;
           return;
@@ -1212,10 +1213,30 @@ const AGENT_NO_PREFIX_MULTI = {
 function currentAgentProfileFromForm(v = values()) {
   const activeProf = getActiveBankProfile();
   const profile = {};
-  ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'count', 'theme', 'reward', 'slogan'].forEach(k => {
-    const fallback = { bankIdentity: activeProf.bankIdentity || 'BRI / BRILink', count: '30', theme: 'classic', reward: 'Kumpulkan tanda sesuai ketentuan agen', slogan: 'Terima kasih telah menjadi nasabah kami' };
+
+  [
+    'bankIdentity',
+    'storeName',
+    'agent',
+    'agentNo',
+    'agentPhone',
+    'address',
+    'count',
+    'theme',
+    'reward',
+    'slogan'
+  ].forEach(k => {
+    const fallback = {
+      bankIdentity: activeProf.bankIdentity || 'BRI / BRILink',
+      count: '30',
+      theme: 'classic',
+      reward: 'Kumpulkan tanda sesuai ketentuan agen',
+      slogan: 'Terima kasih telah menjadi nasabah kami'
+    };
+
     profile[k] = String(v[k] ?? fallback[k] ?? '').trim();
   });
+
   profile.bankDisplayName = activeProf.bankDisplayName || profile.bankIdentity;
   return profile;
 }
@@ -1223,38 +1244,62 @@ function saveAgentProfileFromForm(v = values()) {
   const profiles = readAgentProfiles();
   const existing = profiles[activeBankId] || getActiveBankProfile();
   const selectedBank = v.bankIdentity || existing.bankIdentity || 'BRI / BRILink';
+
   const displayName = (selectedBank === 'Bank lainnya' || selectedBank === 'Bank syariah lainnya')
-    ? (existing.bankDisplayName && existing.bankDisplayName !== selectedBank ? existing.bankDisplayName : selectedBank)
+    ? (existing.bankDisplayName && existing.bankDisplayName !== selectedBank
+        ? existing.bankDisplayName
+        : selectedBank)
     : selectedBank;
+
   const updated = {
     ...existing,
     id: activeBankId,
     category: inferBankCategory(selectedBank),
     bankIdentity: selectedBank,
     bankDisplayName: displayName,
+
     storeName: String(v.storeName || '').trim(),
     agent: String(v.agent || '').trim(),
     agentNo: String(v.agentNo || '').trim(),
+
+    // Nomor telepon toko
+    agentPhone: String(v.agentPhone ?? '').trim(),
+
     address: String(v.address || '').trim(),
     count: String(v.count || '30'),
     theme: String(v.theme || 'classic'),
     reward: String(v.reward || 'Kumpulkan tanda sesuai ketentuan agen'),
     slogan: String(v.slogan || 'Terima kasih telah menjadi nasabah kami'),
+
     updatedAt: Date.now()
   };
+
   profiles[activeBankId] = updated;
   saveAllAgentProfiles(profiles);
   updateActiveBankUi(false);
-  setAgentProfileCollapsed(Boolean(updated.storeName && updated.agent && updated.agentNo && updated.address), false);
+
+  setAgentProfileCollapsed(
+    Boolean(updated.storeName && updated.agent && updated.agentNo && updated.address),
+    false
+  );
+
   return updated;
-}
-function normalizeBankSelectValue(rawBank) {
-  return normalizeBankDisplayName(rawBank);
 }
 
 function loadAgentProfile(profile) {
   if (!profile || typeof profile !== 'object') return false;
-  ['bankIdentity', 'storeName', 'agent', 'agentNo', 'address', 'count', 'theme', 'reward', 'slogan'].forEach(k => {
+  [
+  'bankIdentity',
+  'storeName',
+  'agent',
+  'agentNo',
+  'agentPhone',
+  'address',
+  'count',
+  'theme',
+  'reward',
+  'slogan'
+].forEach(k => {
     const el = $(k);
     if (!el || profile[k] === undefined || profile[k] === null) return;
     if (k === 'bankIdentity') {
@@ -1399,12 +1444,17 @@ async function switchActiveBank(nextBankId, showPopup = true) {
   if (!profiles[nextBankId]) return;
   if (profiles[activeBankId]) {
     const curForm = values();
-    profiles[activeBankId] = {
-      ...profiles[activeBankId],
-      storeName: curForm.storeName || profiles[activeBankId].storeName,
-      agent: curForm.agent || profiles[activeBankId].agent,
-      agentNo: curForm.agentNo || profiles[activeBankId].agentNo,
-      address: curForm.address || profiles[activeBankId].address,
+profiles[activeBankId] = {
+  ...profiles[activeBankId],
+  storeName: curForm.storeName || profiles[activeBankId].storeName,
+  agent: curForm.agent || profiles[activeBankId].agent,
+  agentNo: curForm.agentNo || profiles[activeBankId].agentNo,
+
+  agentPhone: curForm.agentPhone !== undefined
+    ? String(curForm.agentPhone).trim()
+    : (profiles[activeBankId].agentPhone || ''),
+
+  address: curForm.address || profiles[activeBankId].address,
       count: curForm.count || profiles[activeBankId].count,
       theme: curForm.theme || profiles[activeBankId].theme,
       reward: curForm.reward || profiles[activeBankId].reward,
