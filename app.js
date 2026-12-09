@@ -1467,11 +1467,11 @@ profiles[activeBankId] = {
     };
     saveAllAgentProfiles(profiles);
   }
-  setActiveBankId(nextBankId, true);
-  loadAgentProfile(getActiveBankProfile());
+setActiveBankId(nextBankId, true);
   currentCardId = null;
   cardFormMode = 'new';
   resetFormForNextNewCustomer(true);
+  loadAgentProfile(getActiveBankProfile());
   updateActiveBankUi(showPopup);
   await refresh();
   await fillCustomerOptions('');
@@ -4404,7 +4404,8 @@ function openQuickSwitchBankModal() {
     if (existingBtn) {
       const targetId = existingBtn.dataset.quickBankId;
       $('quickSwitchBankModal')?.classList.add('hidden');
-      if (targetId && targetId !== activeBankId) {
+if (targetId && targetId !== activeBankId) {
+        setActiveBankId(targetId, true);
         await switchActiveBank(targetId, true);
       }
       return;
