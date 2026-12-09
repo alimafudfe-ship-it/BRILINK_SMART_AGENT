@@ -4433,9 +4433,16 @@ if (targetId && targetId !== activeBankId) {
         slogan: cur.slogan || 'Terima kasih telah menjadi nasabah kami',
         createdAt: Date.now()
       };
-      saveAllAgentProfiles(profiles);
+saveAllAgentProfiles(profiles);
+      setActiveBankId(newId, true);
       $('quickSwitchBankModal')?.classList.add('hidden');
       await switchActiveBank(newId, true);
+      if (activeBankId !== newId) {
+        setActiveBankId(newId, true);
+        loadAgentProfile(profiles[newId]);
+        updateActiveBankUi(true);
+        await refresh();
+      }
     }
   });
   if ($('openAddBankModalBtn')) $('openAddBankModalBtn').addEventListener('click', () => { populateAddBankModalPresets(); $('addBankModal')?.classList.remove('hidden'); });
