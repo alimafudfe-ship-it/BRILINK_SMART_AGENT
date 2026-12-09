@@ -4635,7 +4635,33 @@ const savedProfiles = readAgentProfiles();
     navigator.serviceWorker.register('./service-worker.js').then(reg => reg.update().catch(() => {})).catch(() => {});
   }
 }
+(() => {
+  const syncReportKopPhone = () => {
+    const phoneEl = document.getElementById('reportPrintPhone');
+    if (!phoneEl) return;
 
+    const activeBank = typeof getActiveBankProfile === 'function' ? getActiveBankProfile() : null;
+    const formVals = typeof values === 'function' ? values() : {};
+    const phone = String(
+      activeBank?.agentPhone ??
+      activeBank?.phone ??
+      formVals?.agentPhone ??
+      document.getElementById('agentPhone')?.value ??
+      ''
+    ).trim();
+
+    phoneEl.textContent = phone ? `No. Telp: ${phone}` : '';
+    phoneEl.style.display = phone ? '' : 'none';
+  };
+
+  document.addEventListener('DOMContentLoaded', syncReportKopPhone);
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('[data-right-tab="report"], #printReportBtn, #downloadReportBtn, #exportReportPdfBtn, .report-actions button')) {
+      setTimeout(syncReportKopPhone, 50);
+    }
+  });
+  window.addEventListener('beforeprint', syncReportKopPhone);
+})();
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
 } else {
