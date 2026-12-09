@@ -4662,6 +4662,36 @@ const savedProfiles = readAgentProfiles();
   });
   window.addEventListener('beforeprint', syncReportKopPhone);
 })();
+const injectPhoneIntoReportHtml = (html) => {
+    const activeBank = typeof getActiveBankProfile === 'function' ? getActiveBankProfile() : null;
+    const formVals = typeof values === 'function' ? values() : {};
+    const phone = String(
+      activeBank?.agentPhone ??
+      activeBank?.phone ??
+      formVals?.agentPhone ??
+      document.getElementById('agentPhone')?.value ??
+      ''
+    ).trim();
+    if (!phone || typeof html !== 'string') return html;
+    if (/No\.\s*Telp\s*:/i.test(html)) return html;
+
+    return html.replace(
+      /(Alamat\s*:[^<\n]+)/i,
+      `$1</div><div>No. Telp: ${phone}`
+    );
+  };
+
+  const origBlob = window.Blob;
+  window.Blob = function(parts, options) {
+    if (Array.isArray(parts) && options?.type && /html/i.test(options.type)) {
+      const joined = parts.map(p => typeof p === 'string' ? p : '').join('');
+      if (/Alamat\s*:/i.test(joined) && /Laporan/i.test(joined)) {
+        parts = [injectPhoneIntoReportHtml(joined)];
+      }
+    }
+    return new origBlob(parts, options);
+  };
+  window.Blob.prototype = origBlob.prototype;
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
 } else {
