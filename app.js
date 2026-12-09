@@ -3486,7 +3486,7 @@ function buildReportPdfBlob(reportData) {
 
   startPage();
 
-  // ===== KOP SURAT =====
+ // ===== KOP SURAT =====
   drawText('Laporan Transaksi & Komisi — BRILink Smart Agent', marginL, y, { size: 12.5, bold: true, color: [0.04, 0.36, 0.66] });
   y -= 15;
   drawText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, marginL, y, { size: 10.5, bold: true, color: [0.07, 0.1, 0.16] });
@@ -3512,8 +3512,6 @@ function buildReportPdfBlob(reportData) {
     }
   }
 
-  y -= 2;
-  drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
   y -= 2;
   drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
   y -= 3;
