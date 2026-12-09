@@ -2127,8 +2127,9 @@ function wrapCanvasText(ctx2d, text, maxW) {
 
 function buildReceiptJpegBlob(ctx) {
   return new Promise((resolve, reject) => {
-    try {
-      const { item, storeName, agentName, agentNo, address, markResult, trxCode, issuedAt } = ctx;
+try {
+      const { item, storeName, agentName, agentNo, address, phone, markResult, trxCode, issuedAt } = ctx;
+      const phoneText = phone || item?.agentIdentity?.phone || item?.agentIdentity?.agentPhone || '';
       const det = formatTxDetail(item) || '-';
       const amt = Number(item.amount) || 0;
       const adm = Number(item.adminFee) || 0;
@@ -2144,10 +2145,11 @@ function buildReceiptJpegBlob(ctx) {
       const labelW = 240;
       const valW = contentW - labelW;
 
-      const probe = document.createElement('canvas');
+const probe = document.createElement('canvas');
       const pCtx = probe.getContext('2d');
       pCtx.font = 'bold 20px system-ui, Segoe UI, Arial, sans-serif';
       const addrLines = address ? wrapCanvasText(pCtx, `Alamat: ${address}`, contentW) : [];
+      const phoneLines = phoneText ? wrapCanvasText(pCtx, `No. Tlp: ${phoneText}`, contentW) : [];
 
       const rowsData = [
         { label: 'Kode Catatan', val: codeStr, bold: true },
@@ -2169,7 +2171,7 @@ function buildReceiptJpegBlob(ctx) {
         return { ...r, vLines, rh };
       });
 
-      const headerH = 158 + addrLines.length * 25;
+      const headerH = 158 + (addrLines.length + phoneLines.length) * 25;
       const tableH = computedRows.reduce((s, r) => s + r.rh, 0);
       const footerH = 74;
       const H = headerH + tableH + footerH;
@@ -2215,9 +2217,14 @@ function buildReceiptJpegBlob(ctx) {
       c.font = '20px system-ui, Segoe UI, Arial, sans-serif';
       c.fillText(`Agen: ${agentName || '-'}${agentNo ? ` (${agentNo})` : ''}`, padX, y);
 
-      for (const al of addrLines) {
+for (const al of addrLines) {
         y += 24;
         c.fillText(al, padX, y);
+      }
+
+      for (const pl of phoneLines) {
+        y += 24;
+        c.fillText(pl, padX, y);
       }
 
       y += 18;
