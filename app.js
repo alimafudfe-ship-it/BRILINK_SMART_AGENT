@@ -4684,6 +4684,19 @@ const savedProfiles = readAgentProfiles();
   window.addEventListener('beforeprint', syncReportKopPhone);
 })();
 
+(() => {
+  const hideReportPrint = () => {
+    document.querySelectorAll('button, a, [role="menuitem"]').forEach((el) => {
+      if (el.closest('.modal, #receiptModal, .card-preview') ) return;
+      if (el.textContent.trim() === 'Print') {
+        el.remove();
+      }
+    });
+  };
+  document.addEventListener('DOMContentLoaded', hideReportPrint);
+  document.addEventListener('click', () => setTimeout(hideReportPrint, 30));
+})();
+
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
 } else {
