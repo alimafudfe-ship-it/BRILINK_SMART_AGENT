@@ -4694,6 +4694,31 @@ const savedProfiles = readAgentProfiles();
   document.addEventListener('DOMContentLoaded', hideReportPrint);
   document.addEventListener('click', () => setTimeout(hideReportPrint, 30));
 })();
+(() => {
+  const cleanWaPhoneBold = (urlStr) => {
+    try {
+      const u = new URL(urlStr);
+      const textParam = u.searchParams.has('text') ? 'text' : (u.searchParams.has('body') ? 'body' : null);
+      if (!textParam) return urlStr;
+      const cleaned = u.searchParams.get(textParam).replace(
+        /(\*+\s*(?:No\.?\s*(?:Tlp|Telp|HP)[^*\n]*?)\s*\*+)/gi,
+        (m) => m.replace(/\*+/g, '')
+      );
+      u.searchParams.set(textParam, cleaned);
+      return u.toString();
+    } catch {
+      return urlStr;
+    }
+  };
+
+  const origOpen = window.open.bind(window);
+  window.open = function(url, target, features) {
+    if (typeof url === 'string' && /wa\.me|whatsapp\.com/i.test(url)) {
+      url = cleanWaPhoneBold(url);
+    }
+    return origOpen(url, target, features);
+  };
+})();
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
