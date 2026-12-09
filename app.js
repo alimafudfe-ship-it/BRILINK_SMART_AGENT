@@ -4747,22 +4747,21 @@ const savedProfiles = readAgentProfiles();
     localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
   };
 
-  const findWaSection = () => {
-    const headings = Array.from(document.querySelectorAll('h1, h2, h3, h4, div, label, span'));
-    const h = headings.find((el) => /No\.?\s*HP\s*WA\s*Pemilik/i.test(el.textContent || ''));
-    return h ? (h.closest('section, .card, form, div[class*="report"], div[class*="wa"]') || h.parentElement?.parentElement?.parentElement || document.body) : document.body;
-  };
-
   const enhanceWaRecipientUi = () => {
-    const scope = findWaSection();
-    const inputs = Array.from(scope.querySelectorAll('input[type="text"], input[type="tel"], input:not([type])'));
-    const ownerInput = inputs.find((i) => /pemilik/i.test((i.placeholder || '') + ' ' + (i.id || '') + ' ' + (i.name || '') + ' ' + (i.parentElement?.textContent || ''))) || inputs[0];
-    const staffInput = inputs.find((i) => i !== ownerInput && /karyawan|kerja/i.test((i.placeholder || '') + ' ' + (i.id || '') + ' ' + (i.name || '') + ' ' + (i.parentElement?.textContent || ''))) || inputs[1];
-    const targetSelect = scope.querySelector('select');
+    const allInputs = Array.from(document.querySelectorAll('input'));
+    const ownerInput = allInputs.find((i) =>
+      /pemilik/i.test((i.placeholder || '') + ' ' + (i.id || '') + ' ' + (i.name || ''))
+    );
+    const staffInput = allInputs.find((i) =>
+      i !== ownerInput && /karyawan|kerja/i.test((i.placeholder || '') + ' ' + (i.id || '') + ' ' + (i.name || ''))
+    );
 
     if (!ownerInput || !staffInput) return;
 
-    // Tambahkan opsi "Pemilik & Karyawan" jika belum ada
+    const card = ownerInput.closest('.card, section, div') || document.body;
+    const targetSelect = card.querySelector('select');
+    const saveBtn = Array.from(card.querySelectorAll('button')).find((b) => /simpan\s*no/i.test(b.textContent || ''));
+
     if (targetSelect && !Array.from(targetSelect.options).some((o) => o.value === 'both')) {
       const optBoth = document.createElement('option');
       optBoth.value = 'both';
@@ -4775,51 +4774,29 @@ const savedProfiles = readAgentProfiles();
     if (!staffInput.value && state.staff) staffInput.value = state.staff;
     if (targetSelect && state.target) targetSelect.value = state.target;
 
-    // Cari atau buat tombol Simpan dan tombol Edit
-    const saveBtn = Array.from(scope.querySelectorAll('button')).find((b) => /simpan\s*no/i.test(b.textContent || ''));
-    let editBtn = scope.querySelector('#btnEditWaRecipients');
-
-    if (!editBtn && saveBtn) {
+    let editBtn = document.getElementById('btnEditWaRecipients');
+    if (!editBtn && saveBtn && saveBtn.parentElement) {
       editBtn = document.createElement('button');
       editBtn.type = 'button';
       editBtn.id = 'btnEditWaRecipients';
       editBtn.textContent = 'Edit No. HP';
-      editBtn.style.cssText = saveBtn.style.cssText + '; margin-left: 8px; background: #f3f4f6; color: #111827; border: 1px solid #d1d5db;';
+      editBtn.className = saveBtn.className || '';
+      editBtn.style.marginLeft = '8px';
       saveBtn.insertAdjacentElement('afterend', editBtn);
     }
 
     const setLockedMode = (locked) => {
       ownerInput.readOnly = locked;
       staffInput.readOnly = locked;
-      ownerInput.style.backgroundColor = locked ? '#f9fafb' : '#ffffff';
-      staffInput.style.backgroundColor = locked ? '#f9fafb' : '#ffffff';
       if (editBtn) editBtn.style.display = locked ? 'inline-block' : 'none';
     };
 
-    const refreshStatusText = () => {
-      const cur = loadWaRecipients();
-      const targetVal = targetSelect ? targetSelect.value : cur.target;
-      const targetLabel =
-        targetVal === 'both'
-          ? 'Pemilik & Karyawan'
-          : targetVal === 'staff'
-            ? 'HP Karyawan / Yang Kerja'
-            : 'HP Pemilik';
-      const statusEl = Array.from(scope.querySelectorAll('p, div, span')).find((el) =>
-        /Tujuan kirim WhatsApp saat ini:/i.test(el.textContent || '')
-      );
-      if (statusEl) {
-        statusEl.textContent = `Tujuan kirim WhatsApp saat ini: ${targetLabel}. Tersimpan — Pemilik: ${cur.owner || '-'} · Karyawan/Yang kerja: ${cur.staff || '-'}`;
-      }
-    };
-
-    // Jika sudah ada nomor tersimpan saat halaman dibuka, kunci kolom agar tidak tidak sengaja tertimpa
     if (state.owner || state.staff) {
       setLockedMode(true);
     }
-    refreshStatusText();
 
-    if (editBtn) {
+    if (editBtn && !editBtn.dataset.bound) {
+      editBtn.dataset.bound = '1';
       editBtn.addEventListener('click', () => {
         setLockedMode(false);
         ownerInput.focus();
@@ -4834,65 +4811,72 @@ const savedProfiles = readAgentProfiles();
       };
       saveWaRecipients(next);
       if (next.owner || next.staff) setLockedMode(true);
-      refreshStatusText();
     };
 
-    if (saveBtn) {
+    if (saveBtn && !saveBtn.dataset.bound) {
+      saveBtn.dataset.bound = '1';
       saveBtn.addEventListener('click', persistCurrentValues);
     }
-    if (targetSelect) {
+    if (targetSelect && !targetSelect.dataset.bound) {
+      targetSelect.dataset.bound = '1';
       targetSelect.addEventListener('change', persistCurrentValues);
     }
+  };
 
-    // Saat klik Kirim WA, arahkan nomor tujuan sesuai pilihan (Pemilik saja atau Pemilik & Karyawan)
+  let pendingQueue = [];
+  const openWaForNumber = (waUrl, phone) => {
+    const cleanPhone = normalizeWaPhone(phone);
+    if (!cleanPhone) return waUrl;
+    try {
+      const u = new URL(waUrl);
+      if (/wa\.me/i.test(u.hostname)) {
+        u.pathname = '/' + cleanPhone;
+        return u.toString();
+      }
+      if (/whatsapp\.com/i.test(u.hostname)) {
+        u.searchParams.set('phone', cleanPhone);
+        return u.toString();
+      }
+    } catch {}
+    return `https://wa.me/${cleanPhone}`;
+  };
+
+  if (!window.__waRecipientOpenPatched) {
+    window.__waRecipientOpenPatched = true;
     const origOpen = window.open.bind(window);
-    let pendingQueue = [];
-
-    const openWaForNumber = (waUrl, phone) => {
-      const cleanPhone = normalizeWaPhone(phone);
-      if (!cleanPhone) return waUrl;
-      try {
-        const u = new URL(waUrl);
-        if (/wa\.me/i.test(u.hostname)) {
-          u.pathname = '/' + cleanPhone;
-          return u.toString();
-        }
-        if (/whatsapp\.com/i.test(u.hostname)) {
-          u.searchParams.set('phone', cleanPhone);
-          return u.toString();
-        }
-      } catch {}
-      return `https://wa.me/${cleanPhone}`;
-    };
-
     window.open = function(url, target, features) {
       if (typeof url === 'string' && /wa\.me|whatsapp\.com/i.test(url)) {
         const cur = loadWaRecipients();
-        const ownerVal = (ownerInput.value || cur.owner || '').trim();
-        const staffVal = (staffInput.value || cur.staff || '').trim();
-        const mode = targetSelect ? targetSelect.value : cur.target;
+        const allInputs = Array.from(document.querySelectorAll('input'));
+        const ownerInput = allInputs.find((i) =>
+          /pemilik/i.test((i.placeholder || '') + ' ' + (i.id || '') + ' ' + (i.name || ''))
+        );
+        const staffInput = allInputs.find((i) =>
+          i !== ownerInput && /karyawan|kerja/i.test((i.placeholder || '') + ' ' + (i.id || '') + ' ' + (i.name || ''))
+        );
+        const targetSelect = ownerInput ? (ownerInput.closest('.card, section, div') || document).querySelector('select') : null;
+
+        const ownerVal = ((ownerInput && ownerInput.value) || cur.owner || '').trim();
+        const staffVal = ((staffInput && staffInput.value) || cur.staff || '').trim();
+        const mode = (targetSelect && targetSelect.value) || cur.target;
 
         const targets = [];
         if (mode === 'both') {
-          if (ownerVal) targets.push({ label: 'Pemilik', phone: ownerVal });
-          if (staffVal && staffVal !== ownerVal) targets.push({ label: 'Karyawan', phone: staffVal });
+          if (ownerVal) targets.push({ phone: ownerVal });
+          if (staffVal && staffVal !== ownerVal) targets.push({ phone: staffVal });
         } else if (mode === 'staff') {
-          if (staffVal) targets.push({ label: 'Karyawan', phone: staffVal });
+          if (staffVal) targets.push({ phone: staffVal });
         } else {
-          if (ownerVal) targets.push({ label: 'Pemilik', phone: ownerVal });
+          if (ownerVal) targets.push({ phone: ownerVal });
         }
 
         if (targets.length > 0) {
           const firstUrl = openWaForNumber(url, targets[0].phone);
-          pendingQueue = targets.slice(1).map((t) => ({
-            label: t.label,
-            phone: t.phone,
-            url: openWaForNumber(url, t.phone)
-          }));
+          pendingQueue = targets.slice(1).map((t) => openWaForNumber(url, t.phone));
           if (pendingQueue.length > 0) {
             setTimeout(() => {
-              const nextItem = pendingQueue.shift();
-              if (nextItem) origOpen(nextItem.url, target, features);
+              const nextUrl = pendingQueue.shift();
+              if (nextUrl) origOpen(nextUrl, target, features);
             }, 900);
           }
           return origOpen(firstUrl, target, features);
@@ -4900,9 +4884,10 @@ const savedProfiles = readAgentProfiles();
       }
       return origOpen(url, target, features);
     };
-  };
+  }
 
   document.addEventListener('DOMContentLoaded', enhanceWaRecipientUi);
+  document.addEventListener('click', () => setTimeout(enhanceWaRecipientUi, 150));
   setTimeout(enhanceWaRecipientUi, 300);
 })();
 
