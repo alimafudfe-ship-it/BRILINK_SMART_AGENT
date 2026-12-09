@@ -4285,7 +4285,7 @@ const update = () => {
           el.value = `${prefix}-${val.trim()}`;
         }
       }
-      if (['storeName', 'agent', 'agentNo', 'address', 'count', 'theme', 'reward', 'slogan'].includes(k)) {
+if (['storeName', 'agent', 'agentNo', 'agentPhone', 'address', 'count', 'theme', 'reward', 'slogan'].includes(k)) {
         const profiles = readAgentProfiles();
         if (profiles[activeBankId]) {
           profiles[activeBankId][k] = String(el.value ?? '').trim();
