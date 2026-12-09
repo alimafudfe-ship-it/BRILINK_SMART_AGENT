@@ -2971,26 +2971,26 @@ const measureTextW = (txt, size, bold = false) => {
       c.fillText('Laporan Transaksi & Komisi — BRILink Smart Agent', padX, y + 24);
       y += 38;
 
-c.font = 'bold 23px Arial, sans-serif';
+      c.font = 'bold 23px Arial, sans-serif';
       c.fillStyle = '#111827';
       c.fillText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, padX, y + 20);
       y += 30;
-
-      c.font = '20px Arial, sans-serif';
-      c.fillStyle = '#4b5563';
-      for (const kl of kopLines) {
-        c.fillText(kl, padX, y + 18);
-        y += 28;
-      }
 
       let jpegAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
       if (!jpegAgentPhone && typeof getActiveBankProfile === 'function') {
         try { jpegAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
       }
       if (jpegAgentPhone) {
-        c.font = '20px Arial, sans-serif';
-        c.fillStyle = '#4b5563';
+        c.font = 'bold 20px Arial, sans-serif';
+        c.fillStyle = '#111827';
         c.fillText(`No. Tlp: ${jpegAgentPhone}`, padX, y + 18);
+        y += 28;
+      }
+
+      c.font = '20px Arial, sans-serif';
+      c.fillStyle = '#4b5563';
+      for (const kl of kopLines) {
+        c.fillText(kl, padX, y + 18);
         y += 28;
       }
 
@@ -3402,21 +3402,10 @@ function buildReportPdfBlob(reportData) {
   y -= 15;
   drawText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, marginL, y, { size: 10.5, bold: true, color: [0.07, 0.1, 0.16] });
   y -= 13;
-const addrLines = wrapPdfByWidth(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 8.8, false);
+  const addrLines = wrapPdfByWidth(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 8.8, false);
   for (const al of addrLines) {
     drawText(al, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
     y -= 11.5;
-  }
-  let pdfAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
-  if (!pdfAgentPhone && typeof getActiveBankProfile === 'function') {
-    try { pdfAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
-  }
-  if (pdfAgentPhone) {
-    const phoneLines = wrapPdfByWidth(`No. Tlp: ${pdfAgentPhone}`, contentW, 8.8, false);
-    for (const pl of phoneLines) {
-      drawText(pl, marginL, y, { size: 8.8, bold: false, color: [0.24, 0.3, 0.38] });
-      y -= 11.5;
-    }
   }
   y -= 2;
   drawLine(marginL, y, marginL + contentW, y, { width: 1.8, color: [0.04, 0.36, 0.66] });
@@ -4048,49 +4037,10 @@ if (target.closest('#txFilterReset')) {
     }
     return;
   }
-if (target.closest('#printBtn')) { triggerPrint('card'); return; }
-  if (target.closest('#reportWaBtn')) {
-    const menu = document.getElementById('reportActionMenu');
-    const toggleBtn = target.closest('#reportWaBtn');
-    if (menu) {
-      const isOpen = menu.style.display === 'flex';
-      menu.style.display = isOpen ? 'none' : 'flex';
-      toggleBtn.setAttribute('aria-expanded', String(!isOpen));
-    }
-    return;
-  }
-  if (target.closest('#reportMenuWaBtn')) {
-    const menu = document.getElementById('reportActionMenu');
-    const toggleBtn = document.getElementById('reportWaBtn');
-    if (menu) menu.style.display = 'none';
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-    sendReportViaWa();
-    return;
-  }
-  if (target.closest('#reportPrintBtn')) {
-    const menu = document.getElementById('reportActionMenu');
-    const toggleBtn = document.getElementById('reportWaBtn');
-    if (menu) menu.style.display = 'none';
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-    triggerPrint('report');
-    return;
-  }
-if (target.closest('#reportPdfDownloadBtn')) {
-    const menu = document.getElementById('reportActionMenu');
-    const toggleBtn = document.getElementById('reportWaBtn');
-    if (menu) menu.style.display = 'none';
-    if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-    downloadReportPdfOnly();
-    return;
-  }
-  if (!target.closest('#reportActionMenuWrap')) {
-    const menu = document.getElementById('reportActionMenu');
-    const toggleBtn = document.getElementById('reportWaBtn');
-    if (menu && menu.style.display === 'flex') {
-      menu.style.display = 'none';
-      if (toggleBtn) toggleBtn.setAttribute('aria-expanded', 'false');
-    }
-  }
+  if (target.closest('#printBtn')) { triggerPrint('card'); return; }
+  if (target.closest('#reportPrintBtn')) { triggerPrint('report'); return; }
+  if (target.closest('#reportPdfDownloadBtn')) { downloadReportPdfOnly(); return; }
+  if (target.closest('#reportWaBtn')) { sendReportViaWa(); return; }
   if (target.closest('#cancelEditBtn')) {
     resetFormForNextNewCustomer(true);
     $('customer')?.focus();
