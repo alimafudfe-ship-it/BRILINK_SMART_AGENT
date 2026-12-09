@@ -2138,7 +2138,12 @@ function buildReceiptHtml(item, card, markResult) {
   const agentName = savedIdentity.agent || card.agent || '—';
   const agentNo = savedIdentity.agentNo || card.agentNo || '';
   const address = savedIdentity.address || card.address || '';
-  const phone = card.phone || ($('phone')?.value || '').trim() || '';
+  const phone =
+  savedIdentity.agentPhone ||
+  savedIdentity.phone ||
+  card.phone ||
+  ($('phone')?.value || '').trim() ||
+  '';
   const trxCode = item.trxCode || `TRX-${String(item.date || localToday()).replace(/-/g, '')}-${String(item.id || '').slice(-4).toUpperCase()}`;
   const issuedAt = new Date(item.createdAt || Date.now()).toLocaleString('id-ID');
   lastReceiptContext = { item, card, markResult, storeName, agentName, agentNo, address, phone, trxCode, issuedAt };
@@ -2827,6 +2832,7 @@ function buildReportJpegBlob(data) {
       const storeName = ($('storeName')?.value || '').trim() || 'NAMA TOKO';
       const agentName = ($('agent')?.value || '').trim() || '-';
       const agentNo = ($('agentNo')?.value || '').trim() || '-';
+const agentPhone = ($('agentPhone')?.value || $('noTlp')?.value || '').trim() || '-';
 const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
       const formatIdDate = (raw) => {
         const s = String(raw ?? '').trim();
