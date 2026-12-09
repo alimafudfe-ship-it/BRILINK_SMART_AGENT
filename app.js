@@ -514,8 +514,33 @@ function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.
 }
 
 const LICENSE_PLANS = {
-  monthly: { label: 'Paket Bulanan', priceText: 'Rp15.000', days: 30, prefix: 'BRK30' },
-  yearly: { label: 'Paket Tahunan', priceText: 'Rp150.000', days: 365, prefix: 'BRK365' }
+  monthly: {
+    id: 'monthly',
+    label: 'Paket Bulanan',
+    price: 15000,
+    priceText: 'Rp15.000',
+    periodText: '/ 30 hari',
+    days: 30,
+    prefix: 'BRK30'
+  },
+  yearly: {
+    id: 'yearly',
+    label: 'Paket Tahunan',
+    price: 99000,
+    priceText: 'Rp99.000',
+    periodText: '/ 365 hari',
+    days: 365,
+    prefix: 'BRK365'
+  },
+  lifetime: {
+    id: 'lifetime',
+    label: 'Paket Jual Putus',
+    price: 149000,
+    priceText: 'Rp149.000',
+    periodText: 'Sekali bayar · Permanen',
+    days: 36500,
+    prefix: 'BRKLIFE'
+  }
 };
 const DEVICE_ID_STORAGE_KEY = 'brilink-device-id-v1';
 const LICENSE_STATE_STORAGE_KEY = 'brilink-license-binding-v1';
