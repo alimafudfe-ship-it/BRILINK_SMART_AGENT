@@ -560,10 +560,21 @@ function getOrCreateDeviceId() {
   }
 }
 
+function normalizeLicensePlanKey(planKey) {
+  if (planKey === 'lifetime') return 'lifetime';
+  if (planKey === 'yearly') return 'yearly';
+  return 'monthly';
+}
+
+function getLicensePlanConfig(planKey) {
+  const key = normalizeLicensePlanKey(planKey);
+  return { key, ...LICENSE_PLANS[key] };
+}
+
 async function computeDeviceActivationCode(deviceId, planKey = 'monthly') {
   const normDev = String(deviceId || '').trim().toUpperCase();
-  const plan = planKey === 'yearly' ? LICENSE_PLANS.yearly : LICENSE_PLANS.monthly;
-  const raw = `${SELLER_LICENSE_SALT}:${normDev}:${planKey === 'yearly' ? 'yearly' : 'monthly'}`;
+  const plan = getLicensePlanConfig(planKey);
+  const raw = `${SELLER_LICENSE_SALT}:${normDev}:${plan.key}`;
   let hex = '';
   try {
     if (window.crypto && window.crypto.subtle) {
@@ -582,8 +593,7 @@ async function computeDeviceActivationCode(deviceId, planKey = 'monthly') {
 
 function getSelectedLicensePlan() {
   const checked = document.querySelector('input[name="licensePlan"]:checked');
-  const key = checked?.value === 'yearly' ? 'yearly' : 'monthly';
-  return { key, ...LICENSE_PLANS[key] };
+  return getLicensePlanConfig(checked?.value);
 }
 
 function syncPlanCardHighlight() {
@@ -596,12 +606,13 @@ function syncPlanCardHighlight() {
 }
 
 function saveBoundLicense(deviceId, planKey, code) {
-  const plan = planKey === 'yearly' ? LICENSE_PLANS.yearly : LICENSE_PLANS.monthly;
-  const expiresAt = Date.now() + plan.days * 24 * 60 * 60 * 1000;
+  const plan = getLicensePlanConfig(planKey);
+  const expiresAt = plan.key === 'lifetime' ? null : Date.now() + plan.days * 24 * 60 * 60 * 1000;
   try {
     localStorage.setItem(LICENSE_STATE_STORAGE_KEY, JSON.stringify({
       deviceId: String(deviceId || '').toUpperCase(),
-      planKey: planKey === 'yearly' ? 'yearly' : 'monthly',
+      planKey: plan.key,
+      isLifetime: plan.key === 'lifetime',
       code: String(code || '').toUpperCase(),
       activatedAt: Date.now(),
       expiresAt
@@ -616,20 +627,12 @@ function getValidBoundLicense() {
     const lic = JSON.parse(raw);
     const curDev = getOrCreateDeviceId();
     if (!lic || lic.deviceId !== curDev || !lic.code) return null;
+    if (lic.planKey === 'lifetime' || lic.isLifetime) return { ...lic, expired: false };
     if (lic.expiresAt && Date.now() > Number(lic.expiresAt)) return { expired: true, ...lic };
     return lic;
   } catch (e) {
     return null;
   }
-}
-
-function getLicenseTimeState() {
-  const lic = getValidBoundLicense();
-  if (!lic) return { license: null, expired: false, remainingMs: null };
-  const expiresAt = Number(lic.expiresAt) || 0;
-  if (!expiresAt) return { license: lic, expired: false, remainingMs: null };
-  const remainingMs = expiresAt - Date.now();
-  return { license: lic, expired: remainingMs <= 0, remainingMs };
 }
 
 function getLicenseExpiryMessage() {
@@ -713,26 +716,19 @@ function copyBuyerActivationReply() {
 
 async function handleGenerateBuyerCode() {
   const rawDev = ($('sellerBuyerDeviceInput')?.value || '').trim().toUpperCase();
-  const planKey = ($('sellerPlanSelect')?.value || 'monthly') === 'yearly' ? 'yearly' : 'monthly';
+  const plan = getLicensePlanConfig($('sellerPlanSelect')?.value);
   if (!rawDev || rawDev.length < 4) {
     showToast('Masukkan ID HP pembeli terlebih dahulu (contoh: BRK-A1B2C3D4).', 'warn', 3800);
     return;
   }
-  const code = await computeDeviceActivationCode(rawDev, planKey);
+  const code = await computeDeviceActivationCode(rawDev, plan.key);
   if ($('generatedCodeText')) {
     $('generatedCodeText').textContent = code;
     $('generatedCodeText').dataset.devId = rawDev;
-    $('generatedCodeText').dataset.planLabel = `${LICENSE_PLANS[planKey].label} (${LICENSE_PLANS[planKey].priceText})`;
+    $('generatedCodeText').dataset.planLabel = `${plan.label} (${plan.priceText})`;
   }
   if ($('generatedCodeBox')) $('generatedCodeBox').classList.remove('hidden');
-  showToast(`Kode aktivasi 1 HP untuk ${rawDev} (${LICENSE_PLANS[planKey].label}): ${code}`, 'success', 5000);
-}
-
-function persistTrialLock(locked, reason = '') {
-  trialLimitLocked = Boolean(locked);
-  trialLockReason = String(reason || '');
-  try { localStorage.setItem(LOCK_STORAGE_KEY, JSON.stringify({ locked: trialLimitLocked, reason: trialLockReason })); } catch (e) {}
-  updateLockUi();
+  showToast(`Kode aktivasi 1 HP untuk ${rawDev} (${plan.label}): ${code}`, 'success', 5000);
 }
 
 function loadPassConfig() {
