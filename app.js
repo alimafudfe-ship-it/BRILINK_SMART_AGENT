@@ -56,7 +56,8 @@ function getDefaultMultiBankProfiles() {
 function saveAllAgentProfiles(profiles) {
   try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(profiles)); } catch (e) {}
 }
-function normalizeBankDisplayName(rawName) {
+function normalizeBankSelectValue(rawBank) {
+  return normalizeBankDisplayName(rawBank);
   const v = String(rawName || '').trim();
   const up = v.toUpperCase();
   if (!v || up === 'BRI' || up === 'BRILINK' || up === 'BRI / BRILINK') return 'BRI / BRILink';
