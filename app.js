@@ -67,7 +67,14 @@ function normalizeBankSelectValue(rawBank) {
   if (up === 'BSI' || up === 'BSI AGEN (SYARIAH)') return 'BSI';
   return v;
 }
-
+function normalizeBankDisplayName(rawName) {
+  const s = String(rawName || '').trim();
+  if (!s) return 'BRI / BRILink';
+  if (typeof normalizeBankSelectValue === 'function') {
+    return normalizeBankSelectValue(s) || s;
+  }
+  return s;
+}
 function readAgentProfiles() {
   try {
     const raw = JSON.parse(localStorage.getItem(MULTI_BANK_PROFILES_KEY) || 'null');
