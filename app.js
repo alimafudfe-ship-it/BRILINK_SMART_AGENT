@@ -2829,8 +2829,13 @@ const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
         return out;
       };
 
+let jpegAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
+      if (!jpegAgentPhone && typeof getActiveBankProfile === 'function') {
+        try { jpegAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
+      }
       const kopLines = wrapLines(`Alamat: ${address}   |   Periode ${periodLabel}: ${rangeLabel}`, contentW, 20, false);
-      const kopH = 38 + 30 + kopLines.length * 28 + 18;
+      const phoneLines = jpegAgentPhone ? wrapLines(`No. Tlp: ${jpegAgentPhone}`, contentW, 20, true) : [];
+      const kopH = 38 + 30 + (kopLines.length + phoneLines.length) * 28 + 18;
 
       const cardGap = 16;
       const cardW = (contentW - cardGap) / 2;
@@ -2976,22 +2981,20 @@ const measureTextW = (txt, size, bold = false) => {
       c.fillText(`${storeName}  |  Agen: ${agentName} (${agentNo})`, padX, y + 20);
       y += 30;
 
-      let jpegAgentPhone = String((($('agentPhone') || document.getElementById('agentPhone'))?.value) || '').trim();
-      if (!jpegAgentPhone && typeof getActiveBankProfile === 'function') {
-        try { jpegAgentPhone = String(getActiveBankProfile()?.agentPhone || '').trim(); } catch (e) {}
-      }
-      if (jpegAgentPhone) {
-        c.font = 'bold 20px Arial, sans-serif';
-        c.fillStyle = '#111827';
-        c.fillText(`No. Tlp: ${jpegAgentPhone}`, padX, y + 18);
-        y += 28;
-      }
-
-      c.font = '20px Arial, sans-serif';
+c.font = '20px Arial, sans-serif';
       c.fillStyle = '#4b5563';
       for (const kl of kopLines) {
         c.fillText(kl, padX, y + 18);
         y += 28;
+      }
+
+      if (phoneLines.length) {
+        c.font = 'bold 20px Arial, sans-serif';
+        c.fillStyle = '#111827';
+        for (const pl of phoneLines) {
+          c.fillText(pl, padX, y + 18);
+          y += 28;
+        }
       }
 
       y += 6;
