@@ -4891,6 +4891,114 @@ const savedProfiles = readAgentProfiles();
   setTimeout(enhanceWaRecipientUi, 300);
 })();
 
+(() => {
+  const STORE_BY_BANK_KEY = 'brilink_store_profile_per_bank_v2';
+  let currentBankKey = '';
+
+  const readMap = () => {
+    try {
+      return JSON.parse(localStorage.getItem(STORE_BY_BANK_KEY) || '{}');
+    } catch {
+      return {};
+    }
+  };
+
+  const writeMap = (obj) => {
+    localStorage.setItem(STORE_BY_BANK_KEY, JSON.stringify(obj));
+  };
+
+  const getBankSnapshotKey = () => {
+    const agentNoEl = document.getElementById('agentNo');
+    const agentNoVal = agentNoEl ? agentNoEl.value.trim() : '';
+    const activeBadge = Array.from(document.querySelectorAll('button, div, span, p'))
+      .map((el) => (el.textContent || '').trim())
+      .find((t) => /^(BRI|BNI|MANDIRI|BCA|BSI|BTN|CIMB)/i.test(t) && t.length < 45);
+    return `${activeBadge || ''}__${agentNoVal}`.trim();
+  };
+
+  const getFields = () => ({
+    storeName: document.getElementById('storeName'),
+    agent: document.getElementById('agent'),
+    agentPhone: document.getElementById('agentPhone'),
+    address: document.getElementById('address')
+  });
+
+  const applyStoreData = (data) => {
+    const f = getFields();
+    const entries = [
+      [f.storeName, data.storeName || ''],
+      [f.agent, data.agent || ''],
+      [f.agentPhone, data.agentPhone || ''],
+      [f.address, data.address || '']
+    ];
+    for (const [el, val] of entries) {
+      if (!el) continue;
+      el.value = val;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+    }
+  };
+
+  const clearUnderlyingStoreKeys = () => {
+    for (let i = localStorage.length - 1; i >= 0; i--) {
+      const k = localStorage.key(i);
+      if (!k) continue;
+      if (/store_identity|agent_identity|store_location|profil_toko|store_profile/i.test(k) && k !== STORE_BY_BANK_KEY) {
+        localStorage.removeItem(k);
+      }
+    }
+  };
+
+  const onBankSwitch = (explicitLabel = '') => {
+    const f = getFields();
+    const map = readMap();
+
+    if (currentBankKey) {
+      map[currentBankKey] = {
+        storeName: f.storeName ? f.storeName.value : '',
+        agent: f.agent ? f.agent.value : '',
+        agentPhone: f.agentPhone ? f.agentPhone.value : '',
+        address: f.address ? f.address.value : ''
+      };
+      writeMap(map);
+    }
+
+    const detected = getBankSnapshotKey();
+    const nextKey = explicitLabel ? `${explicitLabel}__${detected.split('__')[1] || ''}` : detected;
+    currentBankKey = nextKey;
+
+    clearUnderlyingStoreKeys();
+
+    const savedForNext = (nextKey && map[nextKey]) || {
+      storeName: '',
+      agent: '',
+      agentPhone: '',
+      address: ''
+    };
+
+    applyStoreData(savedForNext);
+  };
+
+  setTimeout(() => {
+    currentBankKey = getBankSnapshotKey();
+  }, 500);
+
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('button');
+    if (!btn) return;
+    const txt = (btn.textContent || '').trim();
+
+    if (/PILIH\s*→|\+\s*AKTIFKAN|Simpan\s*&\s*Aktifkan\s*Bank/i.test(txt)) {
+      const label =
+        btn.parentElement?.innerText?.split('\n')[0]?.trim() ||
+        btn.closest('div')?.innerText?.split('\n')[0]?.trim() ||
+        '';
+      setTimeout(() => onBankSwitch(label), 80);
+      setTimeout(() => onBankSwitch(label), 300);
+      setTimeout(() => onBankSwitch(label), 600);
+    }
+  });
+})();
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
