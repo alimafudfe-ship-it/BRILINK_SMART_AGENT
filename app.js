@@ -2808,7 +2808,6 @@ const address = ($('address')?.value || '').trim() || 'Alamat toko belum diisi';
       const padX = 36;
       const contentW = W - padX * 2;
       const probe = document.createElement('canvas').getContext('2d');
-      const netCashLabel = (cashNet < 0 ? '-' : '') + money(Math.abs(cashNet));
 
       const wrapLines = (text, maxW, size, bold = false) => {
         const raw = String(text ?? '-').trim();
@@ -3044,7 +3043,7 @@ c.font = 'bold 23px Arial, sans-serif';
       }
       y += cardH * 2 + cardGap + 14;
 
-// Rekap kas laci (selaras dengan ringkasan Kirim WA)
+      // Rekap kas laci
       c.fillStyle = '#eefaf3';
       c.fillRect(padX, y, contentW, cashBoxH);
       c.strokeStyle = '#2ea46f';
@@ -3054,7 +3053,7 @@ c.font = 'bold 23px Arial, sans-serif';
       c.fillStyle = '#095e43';
       c.textAlign = 'left';
       c.fillText(
-        `Pemasukan (Kas Masuk): ${money(cashIn)}  |  Pengeluaran (Kas Keluar): ${money(cashOut)}  |  Selisih Kas Bersih: ${netCashLabel}`,
+        `Rekap Kas Laci: Kas Masuk ${money(cashIn)}  |  Kas Keluar (Tarik Tunai) ${money(cashOut)}  |  Selisih Kas Bersih ${(cashNet < 0 ? '-' : '') + money(Math.abs(cashNet))}`,
         padX + 18,
         y + 34
       );
@@ -3675,11 +3674,11 @@ async function ensureReportReadyAndDownloadPdf() {
     await renderReport();
   }
   if (!lastReportData) {
-    showToast('Belum ada data laporan untuk diunduh.', 'warn');
+    showToast('Belum ada data laporan untuk dibuat file PDF.', 'warn');
     return null;
   }
-  const blob = await buildReportJpegBlob(lastReportData);
-  const fileName = getReportJpegFileName();
+  const blob = buildReportPdfBlob(lastReportData);
+  const fileName = getReportFileName();
   triggerBlobDownload(blob, fileName);
   return { blob, fileName };
 }
@@ -3708,7 +3707,7 @@ function buildPdfWaCaption(fileName, targetRoleLabel) {
 async function downloadReportPdfOnly() {
   const dl = await ensureReportReadyAndDownloadPdf();
   if (!dl) return;
-  showToast(`File laporan JPEG "${dl.fileName}" berhasil diunduh.`, 'success', 4200);
+  showToast(`File PDF "${dl.fileName}" berhasil diunduh.`, 'success', 4200);
 }
 
 async function sendReportPdfViaWa() {
