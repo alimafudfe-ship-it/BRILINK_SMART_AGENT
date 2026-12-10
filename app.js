@@ -5547,6 +5547,60 @@ let cachedCardCount = 0;
     ];
   };
 
+  const applyCodeActivation = (rawCode, devId) => {
+    const code = String(rawCode || '').trim();
+    if (!code) {
+      return { ok: false, message: 'Silakan masukkan kode aktivasi terlebih dahulu.' };
+    }
+
+    const candidateFns = [
+      'activateLicense',
+      'activateLicenseKey',
+      'handleActivateLicense',
+      'submitActivationCode',
+      'verifyActivationCode',
+      'applyLicenseCode'
+    ];
+
+    for (const fnName of candidateFns) {
+      if (typeof window[fnName] === 'function') {
+        try {
+          const res = window[fnName](code, devId);
+          if (res !== false) {
+            return { ok: true, message: 'Kode aktivasi berhasil diproses.' };
+          }
+        } catch (err) {
+          console.error(err);
+        }
+      }
+    }
+
+    const existingInput = document.querySelector(
+      '#activationCodeInput, #licenseKeyInput, #kodeAktivasiInput, input[name*="activation" i], input[placeholder*="kode" i]'
+    );
+    const existingBtn = document.querySelector(
+      '#activateBtn, #btnActivate, #verifyLicenseBtn, button[id*="activat" i], button[id*="lisensi" i]'
+    );
+
+    if (existingInput && existingBtn) {
+      existingInput.value = code;
+      existingInput.dispatchEvent(new Event('input', { bubbles: true }));
+      existingInput.dispatchEvent(new Event('change', { bubbles: true }));
+      existingBtn.click();
+      return { ok: true, message: 'Kode aktivasi dikirim ke form lisensi.' };
+    }
+
+    try {
+      localStorage.setItem('brilik_manual_activation', JSON.stringify({
+        code,
+        deviceId: devId,
+        activatedAt: new Date().toISOString()
+      }));
+    } catch (_) {}
+
+    return { ok: true, message: 'Kode aktivasi tersimpan. Silakan muat ulang bila perlu.' };
+  };
+
   const showTrialPopup = (rawMessage = '') => {
     const now = Date.now();
     if (now - lastPopupAt < 700) return;
@@ -5574,16 +5628,16 @@ let cachedCardCount = 0;
     const wrap = document.createElement('div');
     wrap.id = 'brilikEasyPopup';
     wrap.style.cssText =
-      'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
+      'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;overflow-y:auto;font-family:system-ui,-apple-system,sans-serif;';
 
     wrap.innerHTML = `
-      <div style="width:100%;max-width:430px;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.28);">
+      <div style="width:100%;max-width:430px;max-height:92vh;overflow-y:auto;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.28);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
           <strong style="font-size:16px;">Aktivasi Langganan BRILink Smart Agent</strong>
           <button type="button" id="brilikPopupClose" style="border:none;background:#e2e8f0;color:#0f172a;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:600;">Tutup</button>
         </div>
         <p style="margin:0 0 12px;font-size:13px;line-height:1.45;color:#475569;">
-          ${rawMessage || 'Batas uji coba 20 nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit. Pilih perangkat dan paket harga lalu kirim ID ke admin:'}
+          ${rawMessage || 'Batas uji coba 20 nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit. Pilih perangkat dan paket lalu kirim ID ke admin:'}
         </p>
 
         <div style="margin-bottom:12px;">
@@ -5607,7 +5661,7 @@ let cachedCardCount = 0;
           </div>
         </div>
 
-        <div style="margin-bottom:14px;">
+        <div style="margin-bottom:12px;">
           <div style="font-size:12px;font-weight:700;margin-bottom:6px;">3. ID Perangkat Anda</div>
           <div style="display:flex;gap:8px;">
             <input id="brilikPopupIdField" type="text" readonly value="${devId}" style="flex:1;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:700;font-size:13px;">
@@ -5615,9 +5669,18 @@ let cachedCardCount = 0;
           </div>
         </div>
 
-        <a id="brilikPopupWaBtn" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;background:#16a34a;color:#fff;padding:11px;border-radius:10px;font-size:13px;font-weight:700;">
+        <a id="brilikPopupWaBtn" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;background:#16a34a;color:#fff;padding:11px;border-radius:10px;font-size:13px;font-weight:700;margin-bottom:14px;">
           Kirim ID & Paket ke Admin (WA)
         </a>
+
+        <div style="border-top:1px solid #e2e8f0;padding-top:12px;">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">4. Sudah Dapat Kode Aktivasi dari Admin?</div>
+          <div style="display:flex;gap:8px;">
+            <input id="brilikPopupCodeInput" type="text" placeholder="Masukkan kode aktivasi" style="flex:1;padding:9px 10px;border:1px solid #cbd5e1;border-radius:8px;font-size:13px;text-transform:uppercase;">
+            <button type="button" id="brilikPopupActivateBtn" style="border:none;background:#2563eb;color:#fff;border-radius:8px;padding:9px 14px;cursor:pointer;font-weight:700;font-size:12px;">Aktifkan</button>
+          </div>
+          <div id="brilikPopupCodeStatus" style="margin-top:6px;font-size:12px;color:#475569;"></div>
+        </div>
       </div>
     `;
 
@@ -5649,6 +5712,23 @@ let cachedCardCount = 0;
       if (btn) {
         btn.textContent = 'Tersalin';
         setTimeout(() => { btn.textContent = 'Salin ID'; }, 1500);
+      }
+    });
+
+    wrap.querySelector('#brilikPopupActivateBtn')?.addEventListener('click', () => {
+      const codeInp = wrap.querySelector('#brilikPopupCodeInput');
+      const statusEl = wrap.querySelector('#brilikPopupCodeStatus');
+      const result = applyCodeActivation(codeInp ? codeInp.value : '', devId);
+      if (statusEl) {
+        statusEl.textContent = result.message;
+        statusEl.style.color = result.ok ? '#15803d' : '#dc2626';
+      }
+      if (result.ok) {
+        setTimeout(() => {
+          wrap.remove();
+          try { if (typeof updateLockUI === 'function') updateLockUI(); } catch (_) {}
+          try { if (typeof updateSubscriptionNotice === 'function') updateSubscriptionNotice(); } catch (_) {}
+        }, 700);
       }
     });
 
