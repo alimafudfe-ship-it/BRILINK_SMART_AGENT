@@ -5785,8 +5785,9 @@ const getStoreInfo = () => {
         .map((el) => (el.textContent || '').trim())
         .find((txt) => txt.length > 8 && txt.length < 180 && /^alamat\s*:/i.test(txt));
 
-      if (addrLine) {
-        const after = addrLine.split(/^alamat\s*:/i)[1]?.trim() || '';
+     if (addrLine) {
+        let after = addrLine.split(/^alamat\s*:/i)[1]?.trim() || '';
+        after = after.split(/\s*·\s*(?:no\.?\s*tlp|periode harian|dicetak)\b/i)[0].trim();
         if (after && after !== '-') {
           domAddress = after;
         }
