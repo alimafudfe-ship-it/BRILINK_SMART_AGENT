@@ -5479,15 +5479,15 @@ let cachedCardCount = 0;
 
     if (isEditing || hasActivePaidLicense()) return;
 
-    if (cachedCardCount >= TARGET_TRIAL_CUSTOMERS) {
+    const trialLimit = typeof TARGET_TRIAL_CUSTOMERS === 'number' ? TARGET_TRIAL_CUSTOMERS : 20;
+    if (cachedCardCount >= trialLimit) {
       ev.preventDefault();
       ev.stopImmediatePropagation();
       ev.stopPropagation();
 
       const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
       const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
-      const msg = `Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
-
+      const msg = `Batas uji coba ${trialLimit} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
       if (typeof showToast === 'function') {
         showToast(msg, 'warn', 6000);
       } else {
