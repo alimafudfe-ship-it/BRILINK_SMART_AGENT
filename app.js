@@ -5773,27 +5773,72 @@ let cachedCardCount = 0;
 
 const getStoreInfo = () => {
     const s = (typeof currentStore !== 'undefined' && currentStore) || {};
+    const nestedStore = (s.store && typeof s.store === 'object' ? s.store : null) ||
+      (s.agent && typeof s.agent === 'object' ? s.agent : null) || {};
+
+    const cleanAddressText = (rawTxt) => {
+      if (!rawTxt) return '';
+      let txt = String(rawTxt).replace(/\s+/g, ' ').trim();
+      if (!txt || txt === '-' || txt.length > 300) return '';
+
+      if (/^alamat\b/i.test(txt)) {
+        txt = txt.replace(/^alamat(?:\s*(?:toko|agen|usaha))?\s*[:\-–—]?\s*/i, '').trim();
+      } else if (txt.includes(':')) {
+        const parts = txt.split(':');
+        if (/alamat|address|lokasi/i.test(parts[0])) {
+          txt = parts.slice(1).join(':').trim();
+        }
+      }
+
+      txt = txt.split(/\s*(?:·|\|)\s*(?:no\.?\s*(?:tlp|telp|hp)|telepon|periode harian|dicetak|kode\s*agen)\b/i)[0].trim();
+      txt = txt.replace(/\s+(?:no\.?\s*(?:tlp|telp|hp)|telepon)\s*[:\-].*$/i, '').trim();
+
+      return txt && txt !== '-' ? txt : '';
+    };
 
     const addrInp = document.querySelector(
-      '#shopAddress, #alamatToko, #storeAddress, #agentAddress, input[id*="alamat" i], input[name*="alamat" i], textarea[id*="alamat" i], textarea[name*="alamat" i]'
+      '#shopAddress, #alamatToko, #storeAddress, #agentAddress, #alamatAgen, #alamat, input[id*="alamat" i], input[name*="alamat" i], textarea[id*="alamat" i], textarea[name*="alamat" i], input[id*="address" i], input[name*="address" i], textarea[id*="address" i], textarea[name*="address" i]'
     );
 
-    let domAddress = addrInp?.value?.trim() || '';
+    let domAddress = cleanAddressText(addrInp?.value || '');
     let parsedPhone = '';
 
     if (!domAddress) {
-      const addrEl = document.querySelector('[id*="alamat" i], [data-field*="alamat" i]');
-      const rawTxt = (addrEl?.textContent || '').trim();
-      if (rawTxt && rawTxt.length < 220) {
-        const phoneMatch = rawTxt.match(/(?:no\.?\s*(?:tlp|telp|hp)|telepon)\s*[:\-]?\s*([+\d][\d\s\-().]{5,})/i);
-        if (phoneMatch?.[1]) {
-          parsedPhone = phoneMatch[1].trim();
+      const candidates = Array.from(
+        document.querySelectorAll(
+          '[id*="alamat" i], [data-field*="alamat" i], [class*="alamat" i], [id*="address" i], [data-field*="address" i], [class*="address" i]'
+        )
+      );
+
+      for (const el of candidates) {
+        const rawTxt = (el.value ?? el.textContent ?? '').trim();
+        if (!rawTxt) continue;
+
+        if (!parsedPhone) {
+          const phoneMatch = rawTxt.match(/(?:no\.?\s*(?:tlp|telp|hp)|telepon)\s*[:\-]?\s*([+\d][\d\s\-().]{5,})/i);
+          if (phoneMatch?.[1]) {
+            parsedPhone = phoneMatch[1].trim();
+          }
         }
-        let after = rawTxt.includes(':') ? rawTxt.split(':').slice(1).join(':') : rawTxt;
-        after = after.split(/\s*·\s*(?:no\.?\s*(?:tlp|telp|hp)|telepon|periode harian|dicetak)\b/i)[0].trim();
-        if (after && after !== '-') {
-          domAddress = after;
+
+        const cleaned = cleanAddressText(rawTxt);
+        if (cleaned) {
+          domAddress = cleaned;
+          break;
         }
+      }
+    }
+
+    if (!domAddress) {
+      const labelEl = Array.from(document.querySelectorAll('label, span, div, p, td, th, strong, small'))
+        .find((el) => {
+          const t = (el.textContent || '').trim();
+          return /^alamat(?:\s*(?:toko|agen|usaha))?\s*:?$/i.test(t);
+        });
+
+      if (labelEl) {
+        const nextVal = (labelEl.nextElementSibling?.value ?? labelEl.nextElementSibling?.textContent ?? '').trim();
+        domAddress = cleanAddressText(nextVal) || cleanAddressText(labelEl.parentElement?.textContent || '');
       }
     }
 
@@ -5813,22 +5858,55 @@ const getStoreInfo = () => {
       }
     }
 
+    const storeAddress =
+      domAddress ||
+      cleanAddressText(
+        s.address ||
+          s.alamat ||
+          s.storeAddress ||
+          s.alamatToko ||
+          s.agentAddress ||
+          s.location ||
+          nestedStore.address ||
+          nestedStore.alamat ||
+          nestedStore.storeAddress ||
+          nestedStore.location ||
+          ''
+      ) ||
+      '-';
+
+    const storePhone =
+      domPhone ||
+      s.phone ||
+      s.noTlp ||
+      s.telp ||
+      s.hp ||
+      nestedStore.phone ||
+      nestedStore.noTlp ||
+      nestedStore.telp ||
+      nestedStore.hp ||
+      '-';
+
     return {
       shopName:
         document.querySelector('#shopName, #namaToko, input[id*="toko" i], input[name*="toko" i]')?.value?.trim() ||
         s.shopName ||
         s.name ||
+        nestedStore.shopName ||
+        nestedStore.name ||
         'Toko / Agen',
       agentName:
         document.querySelector('#agentName, input[id*="agen" i][name*="nama" i], input[id*="namaAgen" i]')?.value?.trim() ||
         s.agentName ||
+        nestedStore.agentName ||
         'Agen',
       agentCode:
         document.querySelector('#agentCode, input[id*="kodeAgen" i], input[id*="noAgen" i]')?.value?.trim() ||
         s.agentCode ||
+        nestedStore.agentCode ||
         'BRILINK-01',
-      address: domAddress || s.address || s.alamat || s.storeAddress || '-',
-      phone: domPhone || s.phone || s.noTlp || s.telp || s.hp || '-'
+      address: storeAddress,
+      phone: storePhone
     };
   };
 
