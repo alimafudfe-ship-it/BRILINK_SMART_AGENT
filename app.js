@@ -5781,12 +5781,10 @@ const getStoreInfo = () => {
     let domAddress = addrInp?.value?.trim() || '';
 
     if (!domAddress) {
-      const addrLine = Array.from(document.querySelectorAll('div, p, span, td, li'))
-        .map((el) => (el.textContent || '').trim())
-        .find((txt) => txt.length > 8 && txt.length < 180 && /^alamat\s*:/i.test(txt));
-
-     if (addrLine) {
-        let after = addrLine.split(/^alamat\s*:/i)[1]?.trim() || '';
+      const addrEl = document.querySelector('[id*="alamat" i], [data-field*="alamat" i]');
+      const rawTxt = (addrEl?.textContent || '').trim();
+      if (rawTxt && rawTxt.length < 180) {
+        let after = rawTxt.includes(':') ? rawTxt.split(':').slice(1).join(':') : rawTxt;
         after = after.split(/\s*·\s*(?:no\.?\s*tlp|periode harian|dicetak)\b/i)[0].trim();
         if (after && after !== '-') {
           domAddress = after;
