@@ -3,13 +3,46 @@ const localToday = () => {
   const d = new Date();
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 };
-const TRIAL_MAX_CUSTOMERS = Number.MAX_SAFE_INTEGER;
+const TRIAL_MAX_CUSTOMERS = 20;
 const ACTIVATION_WA = '085697834766';
 const DB_NAME = 'brilink-smart-agent-v044';
 const ACTIVE_BANK_STORAGE_KEY = 'smart-agent-active-bank-v081';
 const MULTI_BANK_PROFILES_KEY = 'smart-agent-multi-bank-profiles-v081';
 const LEGACY_AGENT_PROFILE_KEY = 'smart-agent-profile-v076';
 const LEGACY_AGENT_PROFILES_KEY = 'smart-agent-profiles-v078';
+
+function hasActiveLicenseOrAdmin() {
+  try {
+    if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
+    if (typeof isDesktopAdminDevice === 'function' && isDesktopAdminDevice()) return true;
+    if (typeof getValidBoundLicense === 'function') {
+      const bound = getValidBoundLicense();
+      if (bound && !bound.expired) return true;
+    }
+  } catch (e) {}
+  return false;
+}
+
+function hasReachedCustomerTrialLimit(currentCount) {
+  if (hasActiveLicenseOrAdmin()) return false;
+  return Number(currentCount || 0) >= TRIAL_MAX_CUSTOMERS;
+}
+
+function showCustomerTrialLimitPrompt(currentCount) {
+  const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
+  const msg = `Batas uji coba ${TRIAL_MAX_CUSTOMERS} nasabah tercapai (${currentCount} nasabah). Data tetap bisa dilihat, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${ACTIVATION_WA}).`;
+  if (typeof showToast === 'function') {
+    showToast(msg, 'warn', 6000);
+  }
+  const subBox = $('subscriptionBox');
+  if (subBox) {
+    subBox.classList.remove('hidden');
+    subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }
+  if (typeof syncPlanCardHighlight === 'function') {
+    syncPlanCardHighlight();
+  }
+}
 
 const BANK_CATALOG = {
   conventional: ['BRI / BRILink', 'BNI', 'Bank Mandiri', 'BCA', 'BTN', 'Bank Jatim', 'Bank Jateng', 'Bank lainnya'],
@@ -91,17 +124,16 @@ function readAgentProfiles() {
         const dedupKey = `${fixedCat}:${normName.toLowerCase()}`;
 
         if (seenNameKey[dedupKey]) {
-          // Gabungkan data yang terisi ke profil pertama agar tidak dobel (BRI -> BRI / BRILink, BSI dobel -> 1 BSI)
           const keepId = seenNameKey[dedupKey];
           const existing = cleaned[keepId];
-cleaned[keepId] = {
-  ...existing,
-  storeName: existing.storeName || p.storeName || '',
-  agent: existing.agent || p.agent || '',
-  agentNo: existing.agentNo || p.agentNo || '',
-  agentPhone: existing.agentPhone || p.agentPhone || '',
-  address: existing.address || p.address || ''
-};
+          cleaned[keepId] = {
+            ...existing,
+            storeName: existing.storeName || p.storeName || '',
+            agent: existing.agent || p.agent || '',
+            agentNo: existing.agentNo || p.agentNo || '',
+            agentPhone: existing.agentPhone || p.agentPhone || '',
+            address: existing.address || p.address || ''
+          };
           if (activeBankId === key) activeBankId = keepId;
           changed = true;
           return;
@@ -123,7 +155,7 @@ cleaned[keepId] = {
         };
       });
 
-if (changed) {
+      if (changed) {
         saveAllAgentProfiles(cleaned);
         const keepId = cleaned[activeBankId] ? activeBankId : (Object.keys(cleaned)[0] || 'bank-bri');
         activeBankId = keepId;
@@ -5026,3 +5058,101 @@ if (document.readyState === 'loading') {
 } else {
   bootApp();
 }
+
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', bootApp, { once: true });
+} else {
+  bootApp();
+}
+
+/* === PATCH OTOMATIS: HARGA PAKET & BATAS 20 NASABAH (SOFT LOCK) === */
+(() => {
+  const TARGET_TRIAL_CUSTOMERS = 20;
+
+  try {
+    if (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) {
+      LICENSE_PLANS.monthly = {
+        ...(LICENSE_PLANS.monthly || {}),
+        label: 'Paket Bulanan',
+        days: 30,
+        prefix: 'BRK30',
+        price: 15000,
+        priceText: 'Rp15.000'
+      };
+      LICENSE_PLANS.yearly = {
+        ...(LICENSE_PLANS.yearly || {}),
+        label: 'Paket Tahunan',
+        days: 365,
+        prefix: 'BRK365',
+        price: 99000,
+        priceText: 'Rp99.000'
+      };
+      LICENSE_PLANS.lifetime = {
+        ...(LICENSE_PLANS.lifetime || {}),
+        label: 'Paket Jual Putus',
+        days: 36500,
+        prefix: 'BRKLIFE',
+        price: 149000,
+        priceText: 'Rp149.000'
+      };
+    }
+  } catch (e) {}
+
+  const syncSellerDropdown = () => {
+    const sel = document.getElementById('sellerPlanSelect');
+    if (!sel) return;
+    sel.innerHTML = `
+      <option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option>
+      <option value="yearly">Paket Tahunan (Rp99.000 · 365 hari)</option>
+      <option value="lifetime">Paket Jual Putus (Rp149.000 · Permanen)</option>
+    `;
+  };
+
+  const hasValidAccess = () => {
+    try {
+      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
+      if (typeof isDesktopAdminDevice === 'function' && isDesktopAdminDevice()) return true;
+      if (typeof getValidBoundLicense === 'function') {
+        const lic = getValidBoundLicense();
+        if (lic && !lic.expired) return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const getCustomerTotal = async () => {
+    try {
+      if (typeof getAllCards === 'function') {
+        const rows = await getAllCards();
+        if (Array.isArray(rows)) return rows.length;
+      }
+    } catch (e) {}
+    return document.querySelectorAll('.card-item, [data-card-id]').length || 0;
+  };
+
+  document.addEventListener('DOMContentLoaded', syncSellerDropdown);
+  setTimeout(syncSellerDropdown, 250);
+
+  document.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('#saveBtn');
+    if (!btn) return;
+    const isEditing = (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') && Boolean(typeof currentCardId !== 'undefined' && currentCardId);
+    if (isEditing || hasValidAccess()) return;
+
+    const total = await getCustomerTotal();
+    if (total >= TARGET_TRIAL_CUSTOMERS) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
+      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
+      if (typeof showToast === 'function') {
+        showToast(`Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data tetap bisa dilihat, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`, 'warn', 6000);
+      }
+      const subBox = document.getElementById('subscriptionBox');
+      if (subBox) {
+        subBox.classList.remove('hidden');
+        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  }, true);
+})();
