@@ -5748,3 +5748,166 @@ let cachedCardCount = 0;
     };
   }
 })();
+
+(() => {
+  if (window.__brilikPostTxChoiceHooked) return;
+  window.__brilikPostTxChoiceHooked = true;
+
+  let lastPromptAt = 0;
+
+  const normalizeWaPhone = (rawPhone) => {
+    const digits = String(rawPhone || '').replace(/\D/g, '');
+    if (!digits) return '';
+    if (digits.startsWith('62')) return digits;
+    if (digits.startsWith('0')) return '62' + digits.slice(1);
+    return '62' + digits;
+  };
+
+  const findCustomerPhone = () => {
+    const candidates = [
+      '#customerPhone',
+      '#nasabahHp',
+      '#noHpNasabah',
+      '#phoneInput',
+      'input[name*="phone" i]',
+      'input[name*="hp" i]'
+    ];
+    for (const sel of candidates) {
+      const el = document.querySelector(sel);
+      if (el && String(el.value || '').trim()) {
+        return String(el.value).trim();
+      }
+    }
+    if (typeof currentCard !== 'undefined' && currentCard && (currentCard.phone || currentCard.hp)) {
+      return String(currentCard.phone || currentCard.hp).trim();
+    }
+    return '';
+  };
+
+  const findCustomerName = () => {
+    const candidates = [
+      '#customerName',
+      '#nasabahNama',
+      '#namaNasabah',
+      'input[name*="nama" i]'
+    ];
+    for (const sel of candidates) {
+      const el = document.querySelector(sel);
+      if (el && String(el.value || '').trim()) {
+        return String(el.value).trim();
+      }
+    }
+    if (typeof currentCard !== 'undefined' && currentCard && (currentCard.name || currentCard.nama)) {
+      return String(currentCard.name || currentCard.nama).trim();
+    }
+    return 'Nasabah';
+  };
+
+  const resetToCustomerInput = () => {
+    const modal = document.getElementById('brilikPostTxModal');
+    if (modal) modal.remove();
+
+    const nominalInputs = document.querySelectorAll(
+      '#nominalInput, #txNominal, #amountInput, input[id*="nominal" i], input[name*="nominal" i]'
+    );
+    nominalInputs.forEach((inp) => {
+      inp.value = '';
+      inp.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+
+    const nameInput = document.querySelector(
+      '#customerName, #nasabahNama, #namaNasabah, input[placeholder*="nama" i]'
+    );
+    if (nameInput) {
+      nameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      setTimeout(() => {
+        try { nameInput.focus(); } catch (_) {}
+      }, 200);
+    }
+  };
+
+  const openPostTxChoice = (summaryText = '') => {
+    const now = Date.now();
+    if (now - lastPromptAt < 800) return;
+    lastPromptAt = now;
+
+    const old = document.getElementById('brilikPostTxModal');
+    if (old) old.remove();
+
+    const rawPhone = findCustomerPhone();
+    const waPhone = normalizeWaPhone(rawPhone);
+    const custName = findCustomerName();
+
+    const receiptMsg =
+      `Halo *${custName}*, berikut bukti transaksi Anda:\n` +
+      `${summaryText || 'Transaksi berhasil dicatat.'}\n` +
+      `Terima kasih telah bertransaksi.`;
+
+    const waHref = waPhone
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(receiptMsg)}`
+      : '';
+
+    const modal = document.createElement('div');
+    modal.id = 'brilikPostTxModal';
+    modal.style.cssText =
+      'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
+
+    modal.innerHTML = `
+      <div style="width:100%;max-width:390px;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.25);">
+        <strong style="display:block;font-size:16px;margin-bottom:6px;">Transaksi Tersimpan</strong>
+        <p style="margin:0 0 14px;font-size:13px;line-height:1.45;color:#475569;">
+          Kirim bukti transaksi ke nomor nasabah <strong>${rawPhone || 'tidak ditemukan'}</strong>?
+        </p>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <button type="button" id="brilikCancelSendBtn" style="border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:10px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;">
+            Batal Kirim
+          </button>
+          ${
+            waHref
+              ? `<a id="brilikSendReceiptBtn" href="${waHref}" target="_blank" rel="noopener" style="display:flex;align-items:center;justify-content:center;text-decoration:none;background:#16a34a;color:#fff;border-radius:10px;padding:11px;font-size:13px;font-weight:700;">Kirim Bukti</a>`
+              : `<button type="button" id="brilikNoPhoneBtn" style="border:none;background:#94a3b8;color:#fff;border-radius:10px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;">No. HP Kosong</button>`
+          }
+        </div>
+      </div>
+    `;
+
+    document.body.appendChild(modal);
+
+    modal.querySelector('#brilikCancelSendBtn')?.addEventListener('click', () => {
+      resetToCustomerInput();
+    });
+
+    modal.querySelector('#brilikSendReceiptBtn')?.addEventListener('click', () => {
+      setTimeout(() => {
+        resetToCustomerInput();
+      }, 250);
+    });
+
+    window.addEventListener('focus', function onReturnFocus() {
+      window.removeEventListener('focus', onReturnFocus);
+      if (document.getElementById('brilikPostTxModal')) {
+        resetToCustomerInput();
+      }
+    });
+
+    modal.querySelector('#brilikNoPhoneBtn')?.addEventListener('click', () => {
+      resetToCustomerInput();
+    });
+  };
+
+  if (typeof window.showToast === 'function' && !window.__brilikTxToastWrapped) {
+    window.__brilikTxToastWrapped = true;
+    const prevToast = window.showToast;
+    window.showToast = function (message, type, duration) {
+      const out = prevToast.apply(this, arguments);
+      if (
+        typeof message === 'string' &&
+        message.toLowerCase().includes('transaksi') &&
+        (message.toLowerCase().includes('simpan') || message.toLowerCase().includes('tersimpan') || message.toLowerCase().includes('berhasil'))
+      ) {
+        openPostTxChoice(message);
+      }
+      return out;
+    };
+  }
+})();
