@@ -5280,3 +5280,155 @@ if (document.readyState === 'loading') {
     }
   }, true);
 })();
+
+/* === FIX getLicenseTimeState + HARGA PAKET + BATAS 20 NASABAH === */
+(() => {
+  if (typeof window.getLicenseTimeState !== 'function') {
+    window.getLicenseTimeState = function getLicenseTimeState() {
+      try {
+        if (typeof getValidBoundLicense === 'function') {
+          const bound = getValidBoundLicense();
+          if (bound) {
+            const isExpired = Boolean(bound.expired);
+            const remainingDays = Number(bound.remainingDays ?? (isExpired ? 0 : 30));
+            return {
+              active: !isExpired,
+              expired: isExpired,
+              remainingDays,
+              plan: bound.plan || 'monthly',
+              code: bound.code || ''
+            };
+          }
+        }
+      } catch (e) {}
+      return {
+        active: false,
+        expired: false,
+        remainingDays: 0,
+        plan: '',
+        code: ''
+      };
+    };
+  }
+
+  const TARGET_TRIAL_CUSTOMERS = 20;
+
+  try {
+    if (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) {
+      LICENSE_PLANS.monthly = {
+        ...(LICENSE_PLANS.monthly || {}),
+        label: 'Paket Bulanan',
+        days: 30,
+        prefix: 'BRK30',
+        price: 15000,
+        priceText: 'Rp15.000'
+      };
+      LICENSE_PLANS.yearly = {
+        ...(LICENSE_PLANS.yearly || {}),
+        label: 'Paket Tahunan',
+        days: 365,
+        prefix: 'BRK365',
+        price: 99000,
+        priceText: 'Rp99.000'
+      };
+      LICENSE_PLANS.lifetime = {
+        ...(LICENSE_PLANS.lifetime || {}),
+        label: 'Paket Jual Putus',
+        days: 36500,
+        prefix: 'BRKLIFE',
+        price: 149000,
+        priceText: 'Rp149.000'
+      };
+    }
+  } catch (e) {}
+
+  const syncSellerDropdown = () => {
+    const sel = document.getElementById('sellerPlanSelect');
+    if (!sel) return;
+    sel.innerHTML = `
+      <option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option>
+      <option value="yearly">Paket Tahunan (Rp99.000 · 365 hari)</option>
+      <option value="lifetime">Paket Jual Putus (Rp149.000 · Permanen)</option>
+    `;
+  };
+
+  const getDbCardCount = () => new Promise((resolve) => {
+    try {
+      const req = indexedDB.open('brilink-smart-agent-v044');
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('cards')) {
+          db.close();
+          resolve(0);
+          return;
+        }
+        const tx = db.transaction('cards', 'readonly');
+        const r = tx.objectStore('cards').count();
+        r.onsuccess = () => {
+          const n = Number(r.result || 0);
+          db.close();
+          resolve(n);
+        };
+        r.onerror = () => {
+          db.close();
+          resolve(0);
+        };
+      };
+      req.onerror = () => resolve(0);
+    } catch (e) {
+      resolve(0);
+    }
+  });
+
+  const hasActivePaidLicense = () => {
+    try {
+      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
+      if (typeof getValidBoundLicense === 'function') {
+        const lic = getValidBoundLicense();
+        if (lic && !lic.expired) return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    syncSellerDropdown();
+    try { if (typeof updateLockUI === 'function') updateLockUI(); } catch (e) {}
+    try { if (typeof updateSubscriptionNotice === 'function') updateSubscriptionNotice(); } catch (e) {}
+  });
+  setTimeout(syncSellerDropdown, 250);
+
+  window.addEventListener('click', async (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('#saveBtn') : null;
+    if (!btn) return;
+
+    const isEditing =
+      (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') &&
+      Boolean(typeof currentCardId !== 'undefined' && currentCardId);
+
+    if (isEditing || hasActivePaidLicense()) return;
+
+    const total = await getDbCardCount();
+    if (total >= TARGET_TRIAL_CUSTOMERS) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      ev.stopPropagation();
+
+      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
+      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
+      const msg = `Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
+
+      if (typeof showToast === 'function') {
+        showToast(msg, 'warn', 6000);
+      } else {
+        alert(msg);
+      }
+
+      const subBox = document.getElementById('subscriptionBox');
+      if (subBox) {
+        subBox.classList.remove('hidden');
+        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  }, true);
+})();
