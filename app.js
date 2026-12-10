@@ -5778,29 +5778,16 @@ const getStoreInfo = () => {
       '#shopAddress, #alamatToko, #storeAddress, #agentAddress, input[id*="alamat" i], input[name*="alamat" i], textarea[id*="alamat" i], textarea[name*="alamat" i]'
     );
 
-    const phoneInp = document.querySelector(
-      '#shopPhone, #noTlp, #noTelp, #storePhone, #agentPhone, input[id*="tlp" i], input[id*="telp" i], input[name*="tlp" i], input[name*="telp" i]'
-    );
-
     let domAddress = addrInp?.value?.trim() || '';
-    let domPhone = phoneInp?.value?.trim() || '';
 
-    if (!domAddress || !domPhone) {
+    if (!domAddress) {
       const addrEl = document.querySelector('[id*="alamat" i], [data-field*="alamat" i]');
       const rawTxt = (addrEl?.textContent || '').trim();
-      if (rawTxt && rawTxt.length < 220) {
-        if (!domAddress) {
-          let after = rawTxt.includes(':') ? rawTxt.split(':').slice(1).join(':') : rawTxt;
-          after = after.split(/\s*·\s*(?:no\.?\s*tlp|periode harian|dicetak)\b/i)[0].trim();
-          if (after && after !== '-') {
-            domAddress = after;
-          }
-        }
-        if (!domPhone) {
-          const mPhone = rawTxt.match(/no\.?\s*tlp\s*:\s*([0-9+\-\s]{6,20})/i);
-          if (mPhone?.[1]) {
-            domPhone = mPhone[1].split('·')[0].trim();
-          }
+      if (rawTxt && rawTxt.length < 180) {
+        let after = rawTxt.includes(':') ? rawTxt.split(':').slice(1).join(':') : rawTxt;
+        after = after.split(/\s*·\s*(?:no\.?\s*tlp|periode harian|dicetak)\b/i)[0].trim();
+        if (after && after !== '-') {
+          domAddress = after;
         }
       }
     }
@@ -5819,8 +5806,7 @@ const getStoreInfo = () => {
         document.querySelector('#agentCode, input[id*="kodeAgen" i], input[id*="noAgen" i]')?.value?.trim() ||
         s.agentCode ||
         'BRILINK-01',
-      address: domAddress || s.address || s.alamat || s.storeAddress || '-',
-      phone: domPhone || s.phone || s.noTlp || s.telp || ''
+      address: domAddress || s.address || s.alamat || s.storeAddress || '-'
     };
   };
 
