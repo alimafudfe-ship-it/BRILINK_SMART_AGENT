@@ -6122,3 +6122,32 @@ const getStoreInfo = () => {
     }, 250);
   }, true);
 })();
+
+(() => {
+  const applyFullGuide = () => {
+    const guideHeading = Array.from(document.querySelectorAll('h1, h2, h3, h4, div, p, span'))
+      .find((el) => el.children.length <= 2 && /Panduan Pakai Singkat/i.test((el.textContent || '').trim()));
+    if (!guideHeading) return;
+
+    const card = guideHeading.closest('div[class*="card"], section, div[style*="border"], div[style*="padding"]') || guideHeading.parentElement;
+    if (!card) return;
+
+    const listEl = card.querySelector('ol, ul');
+    if (!listEl || listEl.dataset.fullGuideApplied === '1') return;
+
+    listEl.dataset.fullGuideApplied = '1';
+    listEl.innerHTML = `
+      <li><b>1. Uji Coba, Aktivasi &amp; Keamanan:</b> Uji coba tersedia hingga 20 nasabah. Untuk aktivasi, pilih HP/PC &amp; paket, salin <b>ID Perangkat</b>, dan kirim ke admin (085697834766). Aktifkan password &amp; kunci otomatis saat diam agar aman saat ditinggal.</li>
+      <li><b>2. Profil Toko, Agen &amp; Tarif:</b> Isi Nama Toko, Nama Agen, No. Agen, Alamat, dan Tlp di panel profil, serta atur jumlah kotak kartu. Untuk tarif, pilih jenis transaksi, isi Komisi Agen &amp; Biaya Admin, lalu klik <b>Simpan tarif jenis transaksi ini</b> (berdiri sendiri tanpa wajib isi rekening tujuan dan berlaku untuk transaksi berikutnya).</li>
+      <li><b>3. Input Nasabah, Transaksi &amp; Kirim WA:</b> Daftarkan/pilih nasabah (08...), pilih jenis transaksi &amp; tanggal, isi nominal, bank tujuan, dan <b>No. rekening tujuan</b> (wajib diisi). Setelah disimpan, progres kartu bertambah (misal 1/30) dan muncul pilihan <b>Kirim Bukti</b> (otomatis ke WA 628... dengan format BUKTI CATATAN TRANSAKSI, garis panjang, tanggal tunggal, dan Tlp di bawah Alamat) atau <b>Batal Kirim</b>.</li>
+      <li><b>4. Tutup Buku &amp; Laporan ke Owner:</b> Buka tab <b>Laporan</b>, cek <b>Rekap Kas Laci</b>, lalu salin angka ke format <b>Laporan Harian / Mingguan / Bulanan / Tahunan</b> (Total Transaksi, Nominal, Biaya Admin, Komisi Agen, Kas/Operasional/Selisih Bersih, Progres Kartu, dan Catatan/Evaluasi) untuk dikirim ke WA owner.</li>
+      <li><b>5. Backup &amp; Ekspor Rutin:</b> Gunakan <b>Backup JSON</b> secara berkala, <b>Ekspor Excel (.CSV)</b> untuk rekap lanjutan, dan <b>Restore JSON</b> bila memulihkan data.</li>
+    `;
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(applyFullGuide, 200));
+  } else {
+    setTimeout(applyFullGuide, 200);
+  }
+})();
