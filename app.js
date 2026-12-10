@@ -5779,15 +5779,36 @@ const getStoreInfo = () => {
     );
 
     let domAddress = addrInp?.value?.trim() || '';
+    let parsedPhone = '';
 
     if (!domAddress) {
       const addrEl = document.querySelector('[id*="alamat" i], [data-field*="alamat" i]');
       const rawTxt = (addrEl?.textContent || '').trim();
-      if (rawTxt && rawTxt.length < 180) {
+      if (rawTxt && rawTxt.length < 220) {
+        const phoneMatch = rawTxt.match(/(?:no\.?\s*(?:tlp|telp|hp)|telepon)\s*[:\-]?\s*([+\d][\d\s\-().]{5,})/i);
+        if (phoneMatch?.[1]) {
+          parsedPhone = phoneMatch[1].trim();
+        }
         let after = rawTxt.includes(':') ? rawTxt.split(':').slice(1).join(':') : rawTxt;
-        after = after.split(/\s*·\s*(?:no\.?\s*tlp|periode harian|dicetak)\b/i)[0].trim();
+        after = after.split(/\s*·\s*(?:no\.?\s*(?:tlp|telp|hp)|telepon|periode harian|dicetak)\b/i)[0].trim();
         if (after && after !== '-') {
           domAddress = after;
+        }
+      }
+    }
+
+    const phoneInp = document.querySelector(
+      '#shopPhone, #noTlpToko, #noTlp, #noTelp, #storePhone, #agentPhone, input[id*="tlp" i], input[name*="tlp" i], input[id*="telp" i], input[name*="telp" i], input[id*="hp" i], input[name*="hp" i]'
+    );
+
+    let domPhone = phoneInp?.value?.trim() || parsedPhone || '';
+    if (!domPhone) {
+      const phoneEl = document.querySelector('[id*="tlp" i], [id*="telp" i], [data-field*="tlp" i], [data-field*="telp" i]');
+      const pTxt = (phoneEl?.textContent || '').trim();
+      if (pTxt && pTxt.length < 80) {
+        const afterPhone = pTxt.includes(':') ? pTxt.split(':').slice(1).join(':').trim() : pTxt;
+        if (afterPhone && afterPhone !== '-') {
+          domPhone = afterPhone;
         }
       }
     }
@@ -5806,7 +5827,8 @@ const getStoreInfo = () => {
         document.querySelector('#agentCode, input[id*="kodeAgen" i], input[id*="noAgen" i]')?.value?.trim() ||
         s.agentCode ||
         'BRILINK-01',
-      address: domAddress || s.address || s.alamat || s.storeAddress || '-'
+      address: domAddress || s.address || s.alamat || s.storeAddress || '-',
+      phone: domPhone || s.phone || s.noTlp || s.telp || s.hp || '-'
     };
   };
 
@@ -5896,6 +5918,7 @@ const getStoreInfo = () => {
       `*${store.shopName}*`,
       `Agen: ${store.agentName} (${store.agentCode})`,
       `Alamat: ${store.address}`,
+      `No. Tlp: ${store.phone}`,
       garis,
       `• *Kode Catatan:* ${kodeCatatan}`,
       `• *Tanggal & Waktu:* ${tanggalWaktu}`,
