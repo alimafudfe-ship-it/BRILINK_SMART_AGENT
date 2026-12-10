@@ -5469,43 +5469,6 @@ let cachedCardCount = 0;
     return false;
   };
 
-  const blockIfTrialExceeded = (ev) => {
-    const btn = ev.target && ev.target.closest ? ev.target.closest('#saveBtn') : null;
-    if (!btn) return;
-
-    const isEditing =
-      (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') &&
-      Boolean(typeof currentCardId !== 'undefined' && currentCardId);
-
-    if (isEditing || hasActivePaidLicense()) return;
-
-    const trialLimit = typeof TARGET_TRIAL_CUSTOMERS === 'number' ? TARGET_TRIAL_CUSTOMERS : 20;
-    if (cachedCardCount >= trialLimit) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      ev.stopPropagation();
-
-      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
-      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
-      const msg = `Batas uji coba ${trialLimit} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
-      if (typeof showToast === 'function') {
-        showToast(msg, 'warn', 6000);
-      } else {
-        alert(msg);
-      }
-
-      const subBox = document.getElementById('subscriptionBox');
-      if (subBox) {
-        subBox.classList.remove('hidden');
-        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }
-  };
-
-  window.addEventListener('pointerdown', blockIfTrialExceeded, true);
-  window.addEventListener('mousedown', blockIfTrialExceeded, true);
-  window.addEventListener('click', blockIfTrialExceeded, true);
-
   let lastTrialNoticeAt = 0;
 
   const blockIfTrialExceeded = (ev) => {
