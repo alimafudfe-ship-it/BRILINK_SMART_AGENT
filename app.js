@@ -5763,21 +5763,64 @@ let cachedCardCount = 0;
     return '62' + digits;
   };
 
-  const parseNum = (val) => {
-    const n = Number(String(val || '').replace(/[^\d.-]/g, ''));
+  // Parsing angka Rupiah Indonesia (misal "251.000", "Rp 251.000", "500000") -> 251000
+  const parseRupiah = (raw) => {
+    if (typeof raw === 'number') return Number.isFinite(raw) ? raw : 0;
+    const str = String(raw || '').trim();
+    if (!str) return 0;
+
+    // Jika ada koma desimal (misal 100.000,50), pisahkan bagian desimalnya
+    const mainPart = str.includes(',') ? str.split(',')[0] : str;
+    const digitsOnly = mainPart.replace(/\D/g, '');
+    if (!digitsOnly) return 0;
+    const n = Number(digitsOnly);
     return Number.isFinite(n) ? n : 0;
   };
 
-  const formatRp = (val) => {
-    const num = typeof val === 'number' ? val : parseNum(val);
-    return 'Rp' + Math.round(num).toLocaleString('id-ID');
+  const formatRp = (num) => {
+    const val = Number.isFinite(num) ? Math.round(num) : 0;
+    return 'Rp' + val.toLocaleString('id-ID');
+  };
+
+  // Cari input berdasarkan kata kunci pada id, name, placeholder, aria-label, atau label terdekat
+  const findFieldByKeywords = (keywords, tagSelector = 'input, select, textarea') => {
+    const els = Array.from(document.querySelectorAll(tagSelector));
+    const lowerKw = keywords.map((k) => k.toLowerCase());
+
+    for (const el of els) {
+      if (el.type === 'hidden') continue;
+      const hay = [
+        el.id || '',
+        el.name || '',
+        el.placeholder || '',
+        el.getAttribute('aria-label') || '',
+        el.dataset ? Object.values(el.dataset).join(' ') : ''
+      ]
+        .join(' ')
+        .toLowerCase();
+
+      if (lowerKw.some((k) => hay.includes(k))) {
+        return el;
+      }
+    }
+
+    // Cek teks label / parent terdekat
+    for (const el of els) {
+      if (el.type === 'hidden') continue;
+      const parentText = (el.closest('div, label, td, tr, fieldset')?.innerText || '').toLowerCase();
+      if (parentText && parentText.length < 180 && lowerKw.some((k) => parentText.includes(k))) {
+        return el;
+      }
+    }
+
+    return null;
   };
 
   const getStoreInfo = () => {
-    const shopInp = document.querySelector('#shopName, #namaToko, input[placeholder*="Toko" i]');
-    const agentNameInp = document.querySelector('#agentName, input[placeholder*="Nama agen" i]');
-    const agentCodeInp = document.querySelector('#agentCode, input[placeholder*="BRILINK" i]');
-    const addrInp = document.querySelector('#shopAddress, #alamatToko, input[placeholder*="Alamat toko" i]');
+    const shopInp = findFieldByKeywords(['toko', 'shop'], 'input, select');
+    const agentNameInp = findFieldByKeywords(['nama agen', 'agentname', 'agen'], 'input, select');
+    const agentCodeInp = findFieldByKeywords(['no. agen', 'kode agen', 'brilink'], 'input, select');
+    const addrInp = findFieldByKeywords(['alamat'], 'input, textarea');
 
     const shopName =
       (shopInp && String(shopInp.value || '').trim()) ||
@@ -5821,7 +5864,7 @@ let cachedCardCount = 0;
       }
     }
 
-    const sel = document.querySelector('select[id*="nasabah" i], select[name*="nasabah" i], select[id*="customer" i]');
+    const sel = findFieldByKeywords(['nasabah', 'customer'], 'select');
     if (sel && sel.options && sel.selectedIndex >= 0) {
       const optTxt = (sel.options[sel.selectedIndex].text || '').trim();
       const mPhone = optTxt.match(/0\d{8,14}|62\d{8,14}/);
@@ -5840,7 +5883,7 @@ let cachedCardCount = 0;
     }
 
     if (!phone) {
-      const hpEl = document.querySelector('#customerPhone, #nasabahHp, #noHpNasabah, input[placeholder*="08" i]');
+      const hpEl = findFieldByKeywords(['no. hp', 'nomor hp', 'hp nasabah', 'telepon', 'wa', 'phone'], 'input');
       if (hpEl && String(hpEl.value || '').trim()) phone = String(hpEl.value).trim();
     }
 
@@ -5851,25 +5894,32 @@ let cachedCardCount = 0;
     };
   };
 
+  // Baca angka dari teks ringkasan di layar jika input khusus tidak ada
+  const readSummaryAmount = (keywords) => {
+    const blocks = Array.from(document.querySelectorAll('div, p, span, li, tr'))
+      .map((el) => (el.innerText || '').trim())
+      .filter((t) => t.length > 0 && t.length < 160);
+
+    for (const kw of keywords) {
+      const matchLine = blocks.find((t) => new RegExp(kw, 'i').test(t) && /rp\s*[\d.]+/i.test(t));
+      if (matchLine) {
+        const afterKw = matchLine.split(new RegExp(kw, 'i'))[1] || matchLine;
+        const rpMatch = afterKw.match(/rp\s*([\d.]+)/i) || matchLine.match(/rp\s*([\d.]+)/i);
+        if (rpMatch && rpMatch[1]) {
+          return parseRupiah(rpMatch[1]);
+        }
+      }
+    }
+    return 0;
+  };
+
   const getTxInputs = () => {
-    const nominalEl = document.querySelector(
-      '#nominalInput, #txNominal, #amountInput, input[placeholder*="nominal" i], input[id*="nominal" i], input[name*="nominal" i]'
-    );
-    const rekEl = document.querySelector(
-      '#rekeningTujuan, #noRekTujuan, #destAccount, input[placeholder*="123456" i], input[placeholder*="rekening" i], input[id*="rekening" i], input[name*="rekening" i]'
-    );
-    const bankEl = document.querySelector(
-      '#bankTujuan, #destBank, select[id*="bank" i], input[id*="bank" i]'
-    );
-    const jenisEl = document.querySelector(
-      '#jenisTransaksi, #txType, select[id*="transaksi" i], select[name*="transaksi" i]'
-    );
-    const adminEl = document.querySelector(
-      '#adminFee, #biayaAdmin, input[id*="admin" i], input[name*="admin" i]'
-    );
-    const komisiEl = document.querySelector(
-      '#agentCommission, #komisiAgen, input[id*="komisi" i], input[name*="komisi" i]'
-    );
+    const nominalEl = findFieldByKeywords(['nominal', 'jumlah', 'amount'], 'input');
+    const rekEl = findFieldByKeywords(['rekening', 'tujuan', 'account', '123456'], 'input');
+    const bankEl = findFieldByKeywords(['bank'], 'select, input');
+    const jenisEl = findFieldByKeywords(['jenis transaksi', 'transaksi', 'kategori'], 'select, input');
+    const adminEl = findFieldByKeywords(['admin', 'biaya admin', 'fee'], 'input');
+    const komisiEl = findFieldByKeywords(['komisi', 'commission'], 'input');
 
     return { nominalEl, rekEl, bankEl, jenisEl, adminEl, komisiEl };
   };
@@ -5892,10 +5942,22 @@ let cachedCardCount = 0;
     const rekVal = rekEl ? String(rekEl.value || '').trim() : '';
     const tujuanKet = rekVal ? `${bankVal} · ${rekVal}` : bankVal;
 
-    const nominalNum = nominalEl ? parseNum(nominalEl.value) : 0;
-    const adminNum = adminEl ? parseNum(adminEl.value) : 0;
-    const komisiNum = komisiEl ? parseNum(komisiEl.value) : 0;
-    const totalBiayaNum = nominalNum + adminNum;
+    const nominalNum = nominalEl
+      ? parseRupiah(nominalEl.value)
+      : readSummaryAmount(['nominal']);
+
+    const adminNum = adminEl
+      ? parseRupiah(adminEl.value)
+      : readSummaryAmount(['biaya admin', 'admin']);
+
+    const komisiNum = komisiEl
+      ? parseRupiah(komisiEl.value)
+      : readSummaryAmount(['komisi agen', 'komisi']);
+
+    const totalEl = findFieldByKeywords(['total biaya', 'total bayar', 'total'], 'input');
+    const totalBiayaNum = totalEl
+      ? parseRupiah(totalEl.value)
+      : (readSummaryAmount(['total biaya', 'total']) || (nominalNum + adminNum));
 
     return [
       `*BUKTI CATATAN TRANSAKSI*`,
@@ -5929,9 +5991,7 @@ let cachedCardCount = 0;
       nominalEl.dispatchEvent(new Event('change', { bubbles: true }));
     }
 
-    const nameInput = document.querySelector(
-      '#customerName, #nasabahNama, #namaNasabah, input[placeholder*="Nama lengkap" i]'
-    );
+    const nameInput = findFieldByKeywords(['nama lengkap', 'nama nasabah', 'nasabah'], 'input');
     if (nameInput) {
       nameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
       setTimeout(() => {
