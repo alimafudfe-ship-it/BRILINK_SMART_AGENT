@@ -5516,3 +5516,111 @@ let cachedCardCount = 0;
   window.addEventListener('pointerdown', blockIfTrialExceeded, true);
   window.addEventListener('mousedown', blockIfTrialExceeded, true);
   window.addEventListener('click', blockIfTrialExceeded, true);
+
+  (() => {
+  if (window.__brilikTrialPopupHooked) return;
+  window.__brilikTrialPopupHooked = true;
+
+  let lastPopupAt = 0;
+
+  const showTrialPopup = (rawMessage = '') => {
+    const now = Date.now();
+    if (now - lastPopupAt < 700) return;
+    lastPopupAt = now;
+
+    const old = document.getElementById('brilikEasyPopup');
+    if (old) old.remove();
+
+    const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
+    const waRaw = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
+    const waDigits = String(waRaw).replace(/\D/g, '');
+    const waIntl = waDigits.startsWith('0') ? '62' + waDigits.slice(1) : waDigits;
+
+    const wrap = document.createElement('div');
+    wrap.id = 'brilikEasyPopup';
+    wrap.style.cssText =
+      'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
+
+    wrap.innerHTML = `
+      <div style="width:100%;max-width:420px;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.28);">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+          <strong style="font-size:16px;">Aktivasi Langganan BRILink Smart Agent</strong>
+          <button type="button" id="brilikPopupClose" style="border:none;background:#e2e8f0;color:#0f172a;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:600;">Tutup</button>
+        </div>
+        <p style="margin:0 0 12px;font-size:13px;line-height:1.45;color:#475569;">
+          ${rawMessage || 'Batas uji coba 20 nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit. Pilih perangkat langganan dan kirim ID ke admin:'}
+        </p>
+
+        <div style="margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">1. Pilih Langganan (HP / PC)</div>
+          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+            <label style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:9px;cursor:pointer;font-size:13px;font-weight:600;">
+              <input type="radio" name="brilikPkgType" value="HP" checked>
+              <span>Langganan HP</span>
+            </label>
+            <label style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:9px;cursor:pointer;font-size:13px;font-weight:600;">
+              <input type="radio" name="brilikPkgType" value="PC">
+              <span>Langganan PC</span>
+            </label>
+          </div>
+        </div>
+
+        <div style="margin-bottom:14px;">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">2. ID Perangkat Anda</div>
+          <div style="display:flex;gap:8px;">
+            <input id="brilikPopupIdField" type="text" readonly value="${devId}" style="flex:1;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:700;font-size:13px;">
+            <button type="button" id="brilikPopupCopy" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:600;font-size:12px;">Salin ID</button>
+          </div>
+        </div>
+
+        <a id="brilikPopupWaBtn" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;background:#16a34a;color:#fff;padding:11px;border-radius:10px;font-size:13px;font-weight:700;">
+          Kirim ID ke Admin (WA)
+        </a>
+      </div>
+    `;
+
+    document.body.appendChild(wrap);
+
+    const refreshWa = () => {
+      const picked = wrap.querySelector('input[name="brilikPkgType"]:checked');
+      const jenis = picked ? picked.value : 'HP';
+      const msg = `Halo Admin, saya mau aktivasi BRILink Smart Agent untuk *${jenis}*. ID Perangkat saya: *${devId}*`;
+      const waLink = wrap.querySelector('#brilikPopupWaBtn');
+      if (waLink) waLink.href = `https://wa.me/${waIntl}?text=${encodeURIComponent(msg)}`;
+    };
+
+    wrap.querySelectorAll('input[name="brilikPkgType"]').forEach((el) => {
+      el.addEventListener('change', refreshWa);
+    });
+    refreshWa();
+
+    wrap.querySelector('#brilikPopupCopy')?.addEventListener('click', async (e) => {
+      const btn = e.currentTarget;
+      try {
+        await navigator.clipboard.writeText(devId);
+      } catch (_) {
+        const inp = wrap.querySelector('#brilikPopupIdField');
+        if (inp) { inp.select(); document.execCommand('copy'); }
+      }
+      if (btn) {
+        btn.textContent = 'Tersalin';
+        setTimeout(() => { btn.textContent = 'Salin ID'; }, 1500);
+      }
+    });
+
+    wrap.querySelector('#brilikPopupClose')?.addEventListener('click', () => wrap.remove());
+    wrap.addEventListener('click', (e) => { if (e.target === wrap) wrap.remove(); });
+  };
+
+  if (typeof window.showToast === 'function' && !window.__brilikShowToastWrapped) {
+    window.__brilikShowToastWrapped = true;
+    const origToast = window.showToast;
+    window.showToast = function (message, type, duration) {
+      const res = origToast.apply(this, arguments);
+      if (typeof message === 'string' && message.toLowerCase().includes('batas uji coba')) {
+        showTrialPopup(message);
+      }
+      return res;
+    };
+  }
+})();
