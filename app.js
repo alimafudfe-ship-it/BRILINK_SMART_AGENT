@@ -5432,3 +5432,76 @@ if (document.readyState === 'loading') {
     }
   }, true);
 })();
+
+let cachedCardCount = 0;
+
+  const refreshCachedCardCount = () => {
+    try {
+      const req = indexedDB.open('brilink-smart-agent-v044');
+      req.onsuccess = () => {
+        const db = req.result;
+        if (!db.objectStoreNames.contains('cards')) {
+          db.close();
+          return;
+        }
+        const tx = db.transaction('cards', 'readonly');
+        const r = tx.objectStore('cards').count();
+        r.onsuccess = () => {
+          cachedCardCount = Number(r.result || 0);
+          db.close();
+        };
+        r.onerror = () => db.close();
+      };
+    } catch (e) {}
+  };
+
+  refreshCachedCardCount();
+  setInterval(refreshCachedCardCount, 2000);
+
+  const hasActivePaidLicense = () => {
+    try {
+      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
+      if (typeof getValidBoundLicense === 'function') {
+        const lic = getValidBoundLicense();
+        if (lic && !lic.expired) return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const blockIfTrialExceeded = (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('#saveBtn') : null;
+    if (!btn) return;
+
+    const isEditing =
+      (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') &&
+      Boolean(typeof currentCardId !== 'undefined' && currentCardId);
+
+    if (isEditing || hasActivePaidLicense()) return;
+
+    if (cachedCardCount >= TARGET_TRIAL_CUSTOMERS) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      ev.stopPropagation();
+
+      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
+      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
+      const msg = `Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
+
+      if (typeof showToast === 'function') {
+        showToast(msg, 'warn', 6000);
+      } else {
+        alert(msg);
+      }
+
+      const subBox = document.getElementById('subscriptionBox');
+      if (subBox) {
+        subBox.classList.remove('hidden');
+        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  };
+
+  window.addEventListener('pointerdown', blockIfTrialExceeded, true);
+  window.addEventListener('mousedown', blockIfTrialExceeded, true);
+  window.addEventListener('click', blockIfTrialExceeded, true);
