@@ -5523,6 +5523,30 @@ let cachedCardCount = 0;
 
   let lastPopupAt = 0;
 
+  const getPackages = () => {
+    const p = (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) ? LICENSE_PLANS : {};
+    return [
+      {
+        key: 'monthly',
+        label: (p.monthly && p.monthly.label) || 'Paket Bulanan',
+        priceText: (p.monthly && p.monthly.priceText) || 'Rp15.000',
+        meta: '30 hari'
+      },
+      {
+        key: 'yearly',
+        label: (p.yearly && p.yearly.label) || 'Paket Tahunan',
+        priceText: (p.yearly && p.yearly.priceText) || 'Rp99.000',
+        meta: '365 hari'
+      },
+      {
+        key: 'lifetime',
+        label: (p.lifetime && p.lifetime.label) || 'Paket Jual Putus',
+        priceText: (p.lifetime && p.lifetime.priceText) || 'Rp149.000',
+        meta: 'Permanen'
+      }
+    ];
+  };
+
   const showTrialPopup = (rawMessage = '') => {
     const now = Date.now();
     if (now - lastPopupAt < 700) return;
@@ -5535,6 +5559,17 @@ let cachedCardCount = 0;
     const waRaw = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
     const waDigits = String(waRaw).replace(/\D/g, '');
     const waIntl = waDigits.startsWith('0') ? '62' + waDigits.slice(1) : waDigits;
+    const pkgs = getPackages();
+
+    const pkgOptionsHtml = pkgs.map((item, idx) => `
+      <label style="display:flex;justify-content:space-between;align-items:center;gap:8px;border:1px solid #cbd5e1;border-radius:10px;padding:9px 11px;cursor:pointer;font-size:13px;">
+        <span style="display:flex;align-items:center;gap:8px;">
+          <input type="radio" name="brilikPkgPlan" value="${item.label} (${item.priceText})" ${idx === 0 ? 'checked' : ''}>
+          <span><strong>${item.label}</strong> <small style="color:#64748b;">· ${item.meta}</small></span>
+        </span>
+        <strong style="color:#0f172a;">${item.priceText}</strong>
+      </label>
+    `).join('');
 
     const wrap = document.createElement('div');
     wrap.id = 'brilikEasyPopup';
@@ -5542,17 +5577,17 @@ let cachedCardCount = 0;
       'position:fixed;inset:0;z-index:99999;background:rgba(15,23,42,.6);display:flex;align-items:center;justify-content:center;padding:16px;font-family:system-ui,-apple-system,sans-serif;';
 
     wrap.innerHTML = `
-      <div style="width:100%;max-width:420px;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.28);">
+      <div style="width:100%;max-width:430px;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.28);">
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
           <strong style="font-size:16px;">Aktivasi Langganan BRILink Smart Agent</strong>
           <button type="button" id="brilikPopupClose" style="border:none;background:#e2e8f0;color:#0f172a;border-radius:8px;padding:6px 10px;cursor:pointer;font-weight:600;">Tutup</button>
         </div>
         <p style="margin:0 0 12px;font-size:13px;line-height:1.45;color:#475569;">
-          ${rawMessage || 'Batas uji coba 20 nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit. Pilih perangkat langganan dan kirim ID ke admin:'}
+          ${rawMessage || 'Batas uji coba 20 nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit. Pilih perangkat dan paket harga lalu kirim ID ke admin:'}
         </p>
 
         <div style="margin-bottom:12px;">
-          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">1. Pilih Langganan (HP / PC)</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">1. Pilih Perangkat (HP / PC)</div>
           <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
             <label style="display:flex;align-items:center;gap:6px;border:1px solid #cbd5e1;border-radius:10px;padding:9px;cursor:pointer;font-size:13px;font-weight:600;">
               <input type="radio" name="brilikPkgType" value="HP" checked>
@@ -5565,8 +5600,15 @@ let cachedCardCount = 0;
           </div>
         </div>
 
+        <div style="margin-bottom:12px;">
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">2. Pilih Paket & Harga</div>
+          <div style="display:flex;flex-direction:column;gap:6px;">
+            ${pkgOptionsHtml}
+          </div>
+        </div>
+
         <div style="margin-bottom:14px;">
-          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">2. ID Perangkat Anda</div>
+          <div style="font-size:12px;font-weight:700;margin-bottom:6px;">3. ID Perangkat Anda</div>
           <div style="display:flex;gap:8px;">
             <input id="brilikPopupIdField" type="text" readonly value="${devId}" style="flex:1;padding:8px 10px;border:1px solid #cbd5e1;border-radius:8px;background:#f8fafc;font-weight:700;font-size:13px;">
             <button type="button" id="brilikPopupCopy" style="border:1px solid #cbd5e1;background:#fff;border-radius:8px;padding:8px 12px;cursor:pointer;font-weight:600;font-size:12px;">Salin ID</button>
@@ -5574,7 +5616,7 @@ let cachedCardCount = 0;
         </div>
 
         <a id="brilikPopupWaBtn" target="_blank" rel="noopener" style="display:block;text-align:center;text-decoration:none;background:#16a34a;color:#fff;padding:11px;border-radius:10px;font-size:13px;font-weight:700;">
-          Kirim ID ke Admin (WA)
+          Kirim ID & Paket ke Admin (WA)
         </a>
       </div>
     `;
@@ -5582,14 +5624,16 @@ let cachedCardCount = 0;
     document.body.appendChild(wrap);
 
     const refreshWa = () => {
-      const picked = wrap.querySelector('input[name="brilikPkgType"]:checked');
-      const jenis = picked ? picked.value : 'HP';
-      const msg = `Halo Admin, saya mau aktivasi BRILink Smart Agent untuk *${jenis}*. ID Perangkat saya: *${devId}*`;
+      const pickedDevice = wrap.querySelector('input[name="brilikPkgType"]:checked');
+      const pickedPlan = wrap.querySelector('input[name="brilikPkgPlan"]:checked');
+      const jenis = pickedDevice ? pickedDevice.value : 'HP';
+      const paket = pickedPlan ? pickedPlan.value : 'Paket Bulanan (Rp15.000)';
+      const msg = `Halo Admin, saya mau aktivasi BRILink Smart Agent untuk *${jenis}* - *${paket}*. ID Perangkat saya: *${devId}*`;
       const waLink = wrap.querySelector('#brilikPopupWaBtn');
       if (waLink) waLink.href = `https://wa.me/${waIntl}?text=${encodeURIComponent(msg)}`;
     };
 
-    wrap.querySelectorAll('input[name="brilikPkgType"]').forEach((el) => {
+    wrap.querySelectorAll('input[name="brilikPkgType"], input[name="brilikPkgPlan"]').forEach((el) => {
       el.addEventListener('change', refreshWa);
     });
     refreshWa();
