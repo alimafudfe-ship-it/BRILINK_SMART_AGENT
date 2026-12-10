@@ -6040,16 +6040,23 @@ let cachedCardCount = 0;
     };
   }
 
-  document.addEventListener('click', (ev) => {
+document.addEventListener('click', (ev) => {
     const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
     if (btn.id === 'saveBtn') return;
 
-    const label = (btn.textContent || '').trim().toLowerCase();
+    const rawLabel = (btn.textContent || '').trim().toLowerCase();
+
+    // Abaikan total/sepenuhnya jika tombol ini untuk "Simpan tarif..."
+    if (rawLabel.includes('tarif') || btn.id.toLowerCase().includes('tarif')) {
+      return;
+    }
+
+    // Hanya cocokkan tombol simpan transaksi utama (bukan "Simpan tarif jenis transaksi ini")
     const isTxSaveBtn =
-      (label.includes('simpan') && label.includes('transaksi')) ||
-      btn.id.toLowerCase().includes('savetx') ||
-      btn.id.toLowerCase().includes('simpantransaksi');
+      rawLabel === 'simpan transaksi' ||
+      btn.id.toLowerCase() === 'simpantransaksibtn' ||
+      btn.id.toLowerCase() === 'savetxbtn';
 
     if (!isTxSaveBtn) return;
 
@@ -6067,7 +6074,6 @@ let cachedCardCount = 0;
       return;
     }
 
-    // Jeda sedikit lebih panjang (320ms) agar DOM/toast progres kartu sempat terupdate dulu
     setTimeout(() => {
       const capturedReceipt = buildReceiptMessage();
       openPostTxChoice(capturedReceipt);
@@ -6077,4 +6083,3 @@ let cachedCardCount = 0;
       }
     }, 320);
   }, true);
-})();
