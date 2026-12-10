@@ -5763,9 +5763,49 @@ let cachedCardCount = 0;
     return '62' + digits;
   };
 
+  const parseNum = (val) => {
+    const n = Number(String(val || '').replace(/[^\d.-]/g, ''));
+    return Number.isFinite(n) ? n : 0;
+  };
+
+  const formatRp = (val) => {
+    const num = typeof val === 'number' ? val : parseNum(val);
+    return 'Rp' + Math.round(num).toLocaleString('id-ID');
+  };
+
+  const getStoreInfo = () => {
+    const shopInp = document.querySelector('#shopName, #namaToko, input[placeholder*="Toko" i]');
+    const agentNameInp = document.querySelector('#agentName, input[placeholder*="Nama agen" i]');
+    const agentCodeInp = document.querySelector('#agentCode, input[placeholder*="BRILINK" i]');
+    const addrInp = document.querySelector('#shopAddress, #alamatToko, input[placeholder*="Alamat toko" i]');
+
+    const shopName =
+      (shopInp && String(shopInp.value || '').trim()) ||
+      (typeof currentStore !== 'undefined' && currentStore && (currentStore.shopName || currentStore.name)) ||
+      'Toko / Agen';
+
+    const agentName =
+      (agentNameInp && String(agentNameInp.value || '').trim()) ||
+      (typeof currentStore !== 'undefined' && currentStore && currentStore.agentName) ||
+      'Agen';
+
+    const agentCode =
+      (agentCodeInp && String(agentCodeInp.value || '').trim()) ||
+      (typeof currentStore !== 'undefined' && currentStore && currentStore.agentCode) ||
+      'BRILINK-01';
+
+    const address =
+      (addrInp && String(addrInp.value || '').trim()) ||
+      (typeof currentStore !== 'undefined' && currentStore && (currentStore.address || currentStore.alamat)) ||
+      '-';
+
+    return { shopName, agentName, agentCode, address };
+  };
+
   const getActiveCustomerInfo = () => {
     let name = '';
     let phone = '';
+    let progress = '';
 
     const activeBadge = Array.from(document.querySelectorAll('button, div, span, p, label'))
       .map((el) => (el.textContent || '').trim())
@@ -5781,13 +5821,21 @@ let cachedCardCount = 0;
       }
     }
 
-    if (!phone) {
-      const sel = document.querySelector('select[id*="nasabah" i], select[name*="nasabah" i], select[id*="customer" i]');
-      if (sel && sel.options && sel.selectedIndex >= 0) {
-        const optTxt = (sel.options[sel.selectedIndex].text || '').trim();
-        const mPhone = optTxt.match(/0\d{8,14}|62\d{8,14}/);
-        if (mPhone) phone = mPhone[0];
-        if (!name && optTxt) name = optTxt.split('(')[0].split('·')[0].trim();
+    const sel = document.querySelector('select[id*="nasabah" i], select[name*="nasabah" i], select[id*="customer" i]');
+    if (sel && sel.options && sel.selectedIndex >= 0) {
+      const optTxt = (sel.options[sel.selectedIndex].text || '').trim();
+      const mPhone = optTxt.match(/0\d{8,14}|62\d{8,14}/);
+      if (!phone && mPhone) phone = mPhone[0];
+      const mProg = optTxt.match(/\[(\d+\/\d+)\]/);
+      if (mProg) progress = mProg[1];
+      if (!name && optTxt) name = optTxt.split('(')[0].split('·')[0].trim();
+    }
+
+    if (!progress) {
+      const progMatch = (document.body.innerText || '').match(/\b\d+\/\d+\s*(?:transaksi|tanda)?/i);
+      if (progMatch) {
+        const onlyRatio = progMatch[0].match(/\d+\/\d+/);
+        if (onlyRatio) progress = onlyRatio[0];
       }
     }
 
@@ -5796,7 +5844,11 @@ let cachedCardCount = 0;
       if (hpEl && String(hpEl.value || '').trim()) phone = String(hpEl.value).trim();
     }
 
-    return { name: name || 'Nasabah', phone };
+    return {
+      name: name || 'Nasabah',
+      phone,
+      progress: progress || '0/30'
+    };
   };
 
   const getTxInputs = () => {
@@ -5806,10 +5858,64 @@ let cachedCardCount = 0;
     const rekEl = document.querySelector(
       '#rekeningTujuan, #noRekTujuan, #destAccount, input[placeholder*="123456" i], input[placeholder*="rekening" i], input[id*="rekening" i], input[name*="rekening" i]'
     );
+    const bankEl = document.querySelector(
+      '#bankTujuan, #destBank, select[id*="bank" i], input[id*="bank" i]'
+    );
     const jenisEl = document.querySelector(
       '#jenisTransaksi, #txType, select[id*="transaksi" i], select[name*="transaksi" i]'
     );
-    return { nominalEl, rekEl, jenisEl };
+    const adminEl = document.querySelector(
+      '#adminFee, #biayaAdmin, input[id*="admin" i], input[name*="admin" i]'
+    );
+    const komisiEl = document.querySelector(
+      '#agentCommission, #komisiAgen, input[id*="komisi" i], input[name*="komisi" i]'
+    );
+
+    return { nominalEl, rekEl, bankEl, jenisEl, adminEl, komisiEl };
+  };
+
+  const buildReceiptMessage = () => {
+    const store = getStoreInfo();
+    const cust = getActiveCustomerInfo();
+    const { nominalEl, rekEl, bankEl, jenisEl, adminEl, komisiEl } = getTxInputs();
+
+    const now = new Date();
+    const pad = (n) => String(n).padStart(2, '0');
+    const ymd = `${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}`;
+    const randCode = Math.random().toString(36).slice(2, 6).toUpperCase();
+    const kodeCatatan = `TRX-${ymd}-${randCode}`;
+
+    const tanggalWaktu = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} · ${now.getDate()}/${now.getMonth() + 1}/${now.getFullYear()}, ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
+
+    const jenisVal = jenisEl && jenisEl.value ? jenisEl.value : 'Transfer';
+    const bankVal = bankEl && bankEl.value ? bankEl.value : 'BRI';
+    const rekVal = rekEl ? String(rekEl.value || '').trim() : '';
+    const tujuanKet = rekVal ? `${bankVal} · ${rekVal}` : bankVal;
+
+    const nominalNum = nominalEl ? parseNum(nominalEl.value) : 0;
+    const adminNum = adminEl ? parseNum(adminEl.value) : 0;
+    const komisiNum = komisiEl ? parseNum(komisiEl.value) : 0;
+    const totalBiayaNum = nominalNum + adminNum;
+
+    return [
+      `*BUKTI CATATAN TRANSAKSI*`,
+      `*${store.shopName}*`,
+      `Agen: ${store.agentName} (${store.agentCode})`,
+      `Alamat: ${store.address}`,
+      `------------------------------`,
+      `• *Kode Catatan:* ${kodeCatatan}`,
+      `• *Tanggal & Waktu:* ${tanggalWaktu}`,
+      `• *Nasabah:* ${cust.name}`,
+      `• *Jenis Transaksi:* ${jenisVal}`,
+      `• *Tujuan / Keterangan:* ${tujuanKet}`,
+      `• *Nominal:* ${formatRp(nominalNum)}`,
+      `• *Biaya Admin:* ${formatRp(adminNum)}`,
+      `• *Komisi Agen:* ${formatRp(komisiNum)}`,
+      `• *Total Biaya:* ${formatRp(totalBiayaNum)}`,
+      `• *Progres Kartu:* ${cust.progress}`,
+      `------------------------------`,
+      `Dokumen catatan transaksi agen (bukan struk resmi bank).`
+    ].join('\n');
   };
 
   const resetToCustomerInput = () => {
@@ -5834,7 +5940,7 @@ let cachedCardCount = 0;
     }
   };
 
-  const openPostTxChoice = () => {
+  const openPostTxChoice = (receiptText) => {
     const now = Date.now();
     if (now - lastPromptAt < 800) return;
     lastPromptAt = now;
@@ -5842,23 +5948,10 @@ let cachedCardCount = 0;
     const old = document.getElementById('brilikPostTxModal');
     if (old) old.remove();
 
-    const { name: custName, phone: rawPhone } = getActiveCustomerInfo();
-    const { nominalEl, rekEl, jenisEl } = getTxInputs();
-    const nominalVal = nominalEl ? String(nominalEl.value || '').trim() : '';
-    const rekVal = rekEl ? String(rekEl.value || '').trim() : '';
-    const jenisVal = jenisEl && jenisEl.value ? jenisEl.value : 'Transaksi';
-
-    const waPhone = normalizeWaPhone(rawPhone);
-    const lines = [
-      `Halo *${custName}*, berikut bukti transaksi Anda:`,
-      `• Jenis: ${jenisVal}`,
-      rekVal ? `• No. Rekening Tujuan: ${rekVal}` : null,
-      nominalVal ? `• Nominal: Rp${nominalVal}` : null,
-      `Terima kasih telah bertransaksi.`
-    ].filter(Boolean).join('\n');
-
+    const cust = getActiveCustomerInfo();
+    const waPhone = normalizeWaPhone(cust.phone);
     const waHref = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(lines)}`
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(receiptText)}`
       : '';
 
     const modal = document.createElement('div');
@@ -5870,7 +5963,7 @@ let cachedCardCount = 0;
       <div style="width:100%;max-width:390px;background:#fff;color:#0f172a;border-radius:14px;padding:18px;box-shadow:0 18px 40px rgba(0,0,0,.25);">
         <strong style="display:block;font-size:16px;margin-bottom:6px;">Transaksi Tersimpan</strong>
         <p style="margin:0 0 14px;font-size:13px;line-height:1.45;color:#475569;">
-          Kirim bukti transaksi ke nomor nasabah <strong>${rawPhone || 'tidak ditemukan'}</strong>?
+          Kirim bukti transaksi ke nomor nasabah <strong>${cust.phone || 'tidak ditemukan'}</strong>?
         </p>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
           <button type="button" id="brilikCancelSendBtn" style="border:1px solid #cbd5e1;background:#f8fafc;color:#0f172a;border-radius:10px;padding:11px;font-size:13px;font-weight:700;cursor:pointer;">
@@ -5936,8 +6029,10 @@ let cachedCardCount = 0;
       return;
     }
 
+    const capturedReceipt = buildReceiptMessage();
+
     setTimeout(() => {
-      openPostTxChoice();
+      openPostTxChoice(capturedReceipt);
       if (nominalEl) {
         nominalEl.value = '';
         nominalEl.dispatchEvent(new Event('input', { bubbles: true }));
