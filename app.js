@@ -5156,3 +5156,127 @@ if (document.readyState === 'loading') {
     }
   }, true);
 })();
+
+/* === FIX getLicenseTimeState + HARGA PAKET + BATAS 20 NASABAH === */
+(() => {
+  if (typeof window.getLicenseTimeState !== 'function') {
+    window.getLicenseTimeState = function getLicenseTimeState() {
+      try {
+        if (typeof getValidBoundLicense === 'function') {
+          const bound = getValidBoundLicense();
+          if (bound) {
+            const isExpired = Boolean(bound.expired);
+            const remainingDays = Number(bound.remainingDays ?? (isExpired ? 0 : 30));
+            return {
+              active: !isExpired,
+              expired: isExpired,
+              remainingDays,
+              plan: bound.plan || 'monthly',
+              code: bound.code || ''
+            };
+          }
+        }
+      } catch (e) {}
+      return {
+        active: false,
+        expired: false,
+        remainingDays: 0,
+        plan: '',
+        code: ''
+      };
+    };
+  }
+
+  const TARGET_TRIAL_CUSTOMERS = 20;
+
+  try {
+    if (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) {
+      LICENSE_PLANS.monthly = {
+        ...(LICENSE_PLANS.monthly || {}),
+        label: 'Paket Bulanan',
+        days: 30,
+        prefix: 'BRK30',
+        price: 15000,
+        priceText: 'Rp15.000'
+      };
+      LICENSE_PLANS.yearly = {
+        ...(LICENSE_PLANS.yearly || {}),
+        label: 'Paket Tahunan',
+        days: 365,
+        prefix: 'BRK365',
+        price: 99000,
+        priceText: 'Rp99.000'
+      };
+      LICENSE_PLANS.lifetime = {
+        ...(LICENSE_PLANS.lifetime || {}),
+        label: 'Paket Jual Putus',
+        days: 36500,
+        prefix: 'BRKLIFE',
+        price: 149000,
+        priceText: 'Rp149.000'
+      };
+    }
+  } catch (e) {}
+
+  const syncSellerDropdown = () => {
+    const sel = document.getElementById('sellerPlanSelect');
+    if (!sel) return;
+    sel.innerHTML = `
+      <option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option>
+      <option value="yearly">Paket Tahunan (Rp99.000 · 365 hari)</option>
+      <option value="lifetime">Paket Jual Putus (Rp149.000 · Permanen)</option>
+    `;
+  };
+
+  const hasValidAccess = () => {
+    try {
+      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
+      if (typeof isDesktopAdminDevice === 'function' && isDesktopAdminDevice()) return true;
+      if (typeof getValidBoundLicense === 'function') {
+        const lic = getValidBoundLicense();
+        if (lic && !lic.expired) return true;
+      }
+    } catch (e) {}
+    return false;
+  };
+
+  const getCustomerTotal = async () => {
+    try {
+      if (typeof getAllCards === 'function') {
+        const rows = await getAllCards();
+        if (Array.isArray(rows)) return rows.length;
+      }
+    } catch (e) {}
+    return document.querySelectorAll('.card-item, [data-card-id]').length || 0;
+  };
+
+  document.addEventListener('DOMContentLoaded', () => {
+    syncSellerDropdown();
+    try { if (typeof updateLockUI === 'function') updateLockUI(); } catch (e) {}
+    try { if (typeof updateSubscriptionNotice === 'function') updateSubscriptionNotice(); } catch (e) {}
+  });
+  setTimeout(syncSellerDropdown, 250);
+
+  document.addEventListener('click', async (ev) => {
+    const btn = ev.target.closest('#saveBtn');
+    if (!btn) return;
+    const isEditing = (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') && Boolean(typeof currentCardId !== 'undefined' && currentCardId);
+    if (isEditing || hasValidAccess()) return;
+
+    const total = await getCustomerTotal();
+    if (total >= TARGET_TRIAL_CUSTOMERS) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
+      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
+      if (typeof showToast === 'function') {
+        showToast(`Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data tetap bisa dilihat, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`, 'warn', 6000);
+      }
+      const subBox = document.getElementById('subscriptionBox');
+      if (subBox) {
+        subBox.classList.remove('hidden');
+        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    }
+  }, true);
+})();
