@@ -5910,7 +5910,6 @@ const getStoreInfo = () => {
       `*${store.shopName}*`,
       `Agen: ${store.agentName} (${store.agentCode})`,
       `Alamat: ${store.address}`,
-      ...(store.phone ? [`Tlp: ${store.phone}`] : []),
       garis,
       `• *Kode Catatan:* ${kodeCatatan}`,
       `• *Tanggal & Waktu:* ${tanggalWaktu}`,
@@ -5925,6 +5924,7 @@ const getStoreInfo = () => {
       garis,
       `Dokumen catatan transaksi agen (bukan struk resmi bank).`
     ].join('\n');
+  };
 
   const resetToCustomerInput = () => {
     document.getElementById('brilikPostTxModal')?.remove();
