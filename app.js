@@ -5763,60 +5763,68 @@ let cachedCardCount = 0;
     return '62' + digits;
   };
 
-  const findCustomerPhone = () => {
-    const candidates = [
-      '#customerPhone',
-      '#nasabahHp',
-      '#noHpNasabah',
-      '#phoneInput',
-      'input[name*="phone" i]',
-      'input[name*="hp" i]'
-    ];
-    for (const sel of candidates) {
-      const el = document.querySelector(sel);
-      if (el && String(el.value || '').trim()) {
-        return String(el.value).trim();
+  const getActiveCustomerInfo = () => {
+    let name = '';
+    let phone = '';
+
+    const activeBadge = Array.from(document.querySelectorAll('button, div, span, p, label'))
+      .map((el) => (el.textContent || '').trim())
+      .find((txt) => /Nasabah aktif\s*:/i.test(txt) && txt.includes('·'));
+
+    if (activeBadge) {
+      const afterColon = activeBadge.split(/Nasabah aktif\s*:/i)[1] || '';
+      const parts = afterColon.split('·').map((s) => s.trim());
+      if (parts[0]) name = parts[0];
+      if (parts[1]) {
+        const mPhone = parts[1].match(/0\d{8,14}|62\d{8,14}/);
+        if (mPhone) phone = mPhone[0];
       }
     }
-    if (typeof currentCard !== 'undefined' && currentCard && (currentCard.phone || currentCard.hp)) {
-      return String(currentCard.phone || currentCard.hp).trim();
+
+    if (!phone) {
+      const sel = document.querySelector('select[id*="nasabah" i], select[name*="nasabah" i], select[id*="customer" i]');
+      if (sel && sel.options && sel.selectedIndex >= 0) {
+        const optTxt = (sel.options[sel.selectedIndex].text || '').trim();
+        const mPhone = optTxt.match(/0\d{8,14}|62\d{8,14}/);
+        if (mPhone) phone = mPhone[0];
+        if (!name && optTxt) name = optTxt.split('(')[0].split('·')[0].trim();
+      }
     }
-    return '';
+
+    if (!phone) {
+      const hpEl = document.querySelector('#customerPhone, #nasabahHp, #noHpNasabah, input[placeholder*="08" i]');
+      if (hpEl && String(hpEl.value || '').trim()) phone = String(hpEl.value).trim();
+    }
+
+    return { name: name || 'Nasabah', phone };
   };
 
-  const findCustomerName = () => {
-    const candidates = [
-      '#customerName',
-      '#nasabahNama',
-      '#namaNasabah',
-      'input[name*="nama" i]'
-    ];
-    for (const sel of candidates) {
-      const el = document.querySelector(sel);
-      if (el && String(el.value || '').trim()) {
-        return String(el.value).trim();
-      }
-    }
-    if (typeof currentCard !== 'undefined' && currentCard && (currentCard.name || currentCard.nama)) {
-      return String(currentCard.name || currentCard.nama).trim();
-    }
-    return 'Nasabah';
+  const getTxInputs = () => {
+    const nominalEl = document.querySelector(
+      '#nominalInput, #txNominal, #amountInput, input[placeholder*="nominal" i], input[id*="nominal" i], input[name*="nominal" i]'
+    );
+    const rekEl = document.querySelector(
+      '#rekeningTujuan, #noRekTujuan, #destAccount, input[placeholder*="123456" i], input[placeholder*="rekening" i], input[id*="rekening" i], input[name*="rekening" i]'
+    );
+    const jenisEl = document.querySelector(
+      '#jenisTransaksi, #txType, select[id*="transaksi" i], select[name*="transaksi" i]'
+    );
+    return { nominalEl, rekEl, jenisEl };
   };
 
   const resetToCustomerInput = () => {
     const modal = document.getElementById('brilikPostTxModal');
     if (modal) modal.remove();
 
-    const nominalInputs = document.querySelectorAll(
-      '#nominalInput, #txNominal, #amountInput, input[id*="nominal" i], input[name*="nominal" i]'
-    );
-    nominalInputs.forEach((inp) => {
-      inp.value = '';
-      inp.dispatchEvent(new Event('input', { bubbles: true }));
-    });
+    const { nominalEl } = getTxInputs();
+    if (nominalEl) {
+      nominalEl.value = '';
+      nominalEl.dispatchEvent(new Event('input', { bubbles: true }));
+      nominalEl.dispatchEvent(new Event('change', { bubbles: true }));
+    }
 
     const nameInput = document.querySelector(
-      '#customerName, #nasabahNama, #namaNasabah, input[placeholder*="nama" i]'
+      '#customerName, #nasabahNama, #namaNasabah, input[placeholder*="Nama lengkap" i]'
     );
     if (nameInput) {
       nameInput.scrollIntoView({ behavior: 'smooth', block: 'center' });
@@ -5826,7 +5834,7 @@ let cachedCardCount = 0;
     }
   };
 
-  const openPostTxChoice = (summaryText = '') => {
+  const openPostTxChoice = () => {
     const now = Date.now();
     if (now - lastPromptAt < 800) return;
     lastPromptAt = now;
@@ -5834,17 +5842,23 @@ let cachedCardCount = 0;
     const old = document.getElementById('brilikPostTxModal');
     if (old) old.remove();
 
-    const rawPhone = findCustomerPhone();
-    const waPhone = normalizeWaPhone(rawPhone);
-    const custName = findCustomerName();
+    const { name: custName, phone: rawPhone } = getActiveCustomerInfo();
+    const { nominalEl, rekEl, jenisEl } = getTxInputs();
+    const nominalVal = nominalEl ? String(nominalEl.value || '').trim() : '';
+    const rekVal = rekEl ? String(rekEl.value || '').trim() : '';
+    const jenisVal = jenisEl && jenisEl.value ? jenisEl.value : 'Transaksi';
 
-    const receiptMsg =
-      `Halo *${custName}*, berikut bukti transaksi Anda:\n` +
-      `${summaryText || 'Transaksi berhasil dicatat.'}\n` +
-      `Terima kasih telah bertransaksi.`;
+    const waPhone = normalizeWaPhone(rawPhone);
+    const lines = [
+      `Halo *${custName}*, berikut bukti transaksi Anda:`,
+      `• Jenis: ${jenisVal}`,
+      rekVal ? `• No. Rekening Tujuan: ${rekVal}` : null,
+      nominalVal ? `• Nominal: Rp${nominalVal}` : null,
+      `Terima kasih telah bertransaksi.`
+    ].filter(Boolean).join('\n');
 
     const waHref = waPhone
-      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(receiptMsg)}`
+      ? `https://wa.me/${waPhone}?text=${encodeURIComponent(lines)}`
       : '';
 
     const modal = document.createElement('div');
@@ -5895,19 +5909,39 @@ let cachedCardCount = 0;
     });
   };
 
-  if (typeof window.showToast === 'function' && !window.__brilikTxToastWrapped) {
-    window.__brilikTxToastWrapped = true;
-    const prevToast = window.showToast;
-    window.showToast = function (message, type, duration) {
-      const out = prevToast.apply(this, arguments);
-      if (
-        typeof message === 'string' &&
-        message.toLowerCase().includes('transaksi') &&
-        (message.toLowerCase().includes('simpan') || message.toLowerCase().includes('tersimpan') || message.toLowerCase().includes('berhasil'))
-      ) {
-        openPostTxChoice(message);
+  document.addEventListener('click', (ev) => {
+    const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
+    if (!btn) return;
+    if (btn.id === 'saveBtn') return;
+
+    const label = (btn.textContent || '').trim().toLowerCase();
+    const isTxSaveBtn =
+      (label.includes('simpan') && label.includes('transaksi')) ||
+      btn.id.toLowerCase().includes('savetx') ||
+      btn.id.toLowerCase().includes('simpantransaksi');
+
+    if (!isTxSaveBtn) return;
+
+    const { rekEl, nominalEl } = getTxInputs();
+    if (rekEl && !String(rekEl.value || '').trim()) {
+      ev.preventDefault();
+      ev.stopImmediatePropagation();
+      ev.stopPropagation();
+      if (typeof showToast === 'function') {
+        showToast('Nomor rekening tujuan wajib diisi sebelum menyimpan transaksi.', 'warn', 4000);
+      } else {
+        alert('Nomor rekening tujuan wajib diisi sebelum menyimpan transaksi.');
       }
-      return out;
-    };
-  }
+      rekEl.focus();
+      return;
+    }
+
+    setTimeout(() => {
+      openPostTxChoice();
+      if (nominalEl) {
+        nominalEl.value = '';
+        nominalEl.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }, 150);
+  }, true);
 })();
