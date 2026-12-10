@@ -5754,6 +5754,7 @@ let cachedCardCount = 0;
   window.__brilikPostTxChoiceHooked = true;
 
   let lastPromptAt = 0;
+  let lastProgressText = '';
 
   const cleanPhoneNumber = (raw) => {
     const str = String(raw || '');
@@ -5805,7 +5806,7 @@ let cachedCardCount = 0;
   const getActiveCustomerInfo = () => {
     let name = '';
     let phone = '';
-    let progress = '0/30';
+    let progress = lastProgressText || '';
 
     const activeBadge = Array.from(document.querySelectorAll('button, div, span, p, label'))
       .map((el) => (el.textContent || '').trim())
@@ -5829,11 +5830,15 @@ let cachedCardCount = 0;
       if (!name && optTxt) name = optTxt.split('(')[0].split('·')[0].trim();
     }
 
-    const progMatch = (document.body.innerText || '').match(/\(\s*\d+\/\d+\s*\)/);
-    if (progMatch) {
-      const onlyRatio = progMatch[0].match(/\d+\/\d+/);
-      if (onlyRatio) progress = onlyRatio[0];
+    if (!progress) {
+      const parenMatch = (document.body.innerText || '').match(/\(\s*\d+\/\d+\s*\)/);
+      if (parenMatch) {
+        const onlyRatio = parenMatch[0].match(/\d+\/\d+/);
+        if (onlyRatio) progress = onlyRatio[0];
+      }
     }
+
+    if (!progress) progress = '0/30';
 
     if (!phone) {
       const hpEl = document.querySelector('#customerPhone, #nasabahHp, #noHpNasabah, input[placeholder*="08" i]');
@@ -5894,7 +5899,8 @@ let cachedCardCount = 0;
     const randCode = Math.random().toString(36).slice(2, 6).toUpperCase();
     const kodeCatatan = `TRX-${ymd}-${randCode}`;
 
-    const tanggalWaktu = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(now.getDate())} · ${now.getDate()}/${now.getMonth() + 1}/${now.getFullYear()}, ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
+    // Tanggal tunggal (tidak dobel)
+    const tanggalWaktu = `${pad(now.getDate())}/${pad(now.getMonth() + 1)}/${now.getFullYear()}, ${pad(now.getHours())}.${pad(now.getMinutes())}.${pad(now.getSeconds())}`;
 
     const jenisVal = jenisEl && jenisEl.value ? jenisEl.value : 'Transfer';
     const bankVal = bankEl && bankEl.value ? bankEl.value : 'BRI';
@@ -5912,12 +5918,14 @@ let cachedCardCount = 0;
     const komisiText = row ? row.komisi : 'Rp0';
     const totalText = row ? row.totalBiaya : nominalText;
 
+    const garis = '________________________________________';
+
     return [
       `*BUKTI CATATAN TRANSAKSI*`,
       `*${store.shopName}*`,
       `Agen: ${store.agentName} (${store.agentCode})`,
       `Alamat: ${store.address}`,
-      `------------------------------`,
+      garis,
       `• *Kode Catatan:* ${kodeCatatan}`,
       `• *Tanggal & Waktu:* ${tanggalWaktu}`,
       `• *Nasabah:* ${cust.name}`,
@@ -5928,7 +5936,7 @@ let cachedCardCount = 0;
       `• *Komisi Agen:* ${komisiText}`,
       `• *Total Biaya:* ${totalText}`,
       `• *Progres Kartu:* ${cust.progress}`,
-      `------------------------------`,
+      garis,
       `Dokumen catatan transaksi agen (bukan struk resmi bank).`
     ].join('\n');
   };
@@ -6017,6 +6025,21 @@ let cachedCardCount = 0;
     });
   };
 
+  // Tangkap progres terbaru (misal "1/30") dari toast setelah transaksi tersimpan
+  if (typeof window.showToast === 'function' && !window.__brilikProgressToastWrapped) {
+    window.__brilikProgressToastWrapped = true;
+    const prevToast = window.showToast;
+    window.showToast = function (message, type, duration) {
+      if (typeof message === 'string') {
+        const m = message.match(/\((\d+\/\d+)\)/) || message.match(/\b(\d+\/\d+)\b/);
+        if (m && m[1]) {
+          lastProgressText = m[1];
+        }
+      }
+      return prevToast.apply(this, arguments);
+    };
+  }
+
   document.addEventListener('click', (ev) => {
     const btn = ev.target && ev.target.closest ? ev.target.closest('button') : null;
     if (!btn) return;
@@ -6044,14 +6067,14 @@ let cachedCardCount = 0;
       return;
     }
 
-    const capturedReceipt = buildReceiptMessage();
-
+    // Jeda sedikit lebih panjang (320ms) agar DOM/toast progres kartu sempat terupdate dulu
     setTimeout(() => {
+      const capturedReceipt = buildReceiptMessage();
       openPostTxChoice(capturedReceipt);
       if (nominalEl) {
         nominalEl.value = '';
         nominalEl.dispatchEvent(new Event('input', { bubbles: true }));
       }
-    }, 220);
+    }, 320);
   }, true);
 })();
