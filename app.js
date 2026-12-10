@@ -5918,7 +5918,7 @@ let cachedCardCount = 0;
     const komisiText = row ? row.komisi : 'Rp0';
     const totalText = row ? row.totalBiaya : nominalText;
 
-    const garis = '________________________________________';
+    const garis = '______________________________________________________________________';
 
     return [
       `*BUKTI CATATAN TRANSAKSI*`,
