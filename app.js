@@ -5771,13 +5771,43 @@ let cachedCardCount = 0;
     return c.startsWith('62') ? c : '62' + c.slice(1);
   };
 
-  const getStoreInfo = () => {
+const getStoreInfo = () => {
     const s = (typeof currentStore !== 'undefined' && currentStore) || {};
+
+    const addrInp = document.querySelector(
+      '#shopAddress, #alamatToko, #storeAddress, #agentAddress, input[id*="alamat" i], input[name*="alamat" i], textarea[id*="alamat" i], textarea[name*="alamat" i]'
+    );
+
+    let domAddress = addrInp?.value?.trim() || '';
+
+    if (!domAddress) {
+      const addrLine = Array.from(document.querySelectorAll('div, p, span, td, li'))
+        .map((el) => (el.textContent || '').trim())
+        .find((txt) => txt.length > 8 && txt.length < 180 && /^alamat\s*:/i.test(txt));
+
+      if (addrLine) {
+        const after = addrLine.split(/^alamat\s*:/i)[1]?.trim() || '';
+        if (after && after !== '-') {
+          domAddress = after;
+        }
+      }
+    }
+
     return {
-      shopName: document.querySelector('#shopName, #namaToko')?.value?.trim() || s.shopName || s.name || 'Toko / Agen',
-      agentName: document.querySelector('#agentName')?.value?.trim() || s.agentName || 'Agen',
-      agentCode: document.querySelector('#agentCode')?.value?.trim() || s.agentCode || 'BRILINK-01',
-      address: document.querySelector('#shopAddress, #alamatToko')?.value?.trim() || s.address || s.alamat || '-'
+      shopName:
+        document.querySelector('#shopName, #namaToko, input[id*="toko" i], input[name*="toko" i]')?.value?.trim() ||
+        s.shopName ||
+        s.name ||
+        'Toko / Agen',
+      agentName:
+        document.querySelector('#agentName, input[id*="agen" i][name*="nama" i], input[id*="namaAgen" i]')?.value?.trim() ||
+        s.agentName ||
+        'Agen',
+      agentCode:
+        document.querySelector('#agentCode, input[id*="kodeAgen" i], input[id*="noAgen" i]')?.value?.trim() ||
+        s.agentCode ||
+        'BRILINK-01',
+      address: domAddress || s.address || s.alamat || s.storeAddress || '-'
     };
   };
 
