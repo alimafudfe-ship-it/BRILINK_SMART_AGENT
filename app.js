@@ -518,10 +518,24 @@ function setAdminUnlockedSession(active = false) {
   try { localStorage.removeItem(ADMIN_SESSION_STORAGE_KEY); } catch (e) {}
 }
 
+const OWNER_DEVICE_IDS = ['BRK-B72FC30B'];
+
+function getCurrentNormalizedDeviceId() {
+  try {
+    if (typeof getOrCreateDeviceId === 'function') {
+      return String(getOrCreateDeviceId() || '').trim().toUpperCase();
+    }
+  } catch (e) {}
+  return '';
+}
+
+function isOwnerDevice() {
+  const curId = getCurrentNormalizedDeviceId();
+  return Boolean(curId && OWNER_DEVICE_IDS.includes(curId));
+}
+
 function isDesktopAdminDevice() {
-  // Perangkat desktop pembeli tidak otomatis menjadi OWNER/admin.
-  // Pendaftaran OWNER khusus belum dikonfigurasi pada paket ini.
-  return false;
+  return isOwnerDevice();
 }
 
 function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.') {
@@ -813,17 +827,25 @@ function updateLockUi() {
   if (btnRemove) btnRemove.classList.toggle('hidden', !appPassEnabled);
   if (btnLockNow) btnLockNow.classList.toggle('hidden', !appPassEnabled);
 
+const ownerMode = isOwnerDevice();
   const boundLic = getValidBoundLicense();
-  const licenseExpired = Boolean(boundLic && boundLic.expired);
-  const adminAccess = false;
-  if (adminAccess || (boundLic && !licenseExpired)) {
+  const licenseExpired = Boolean(!ownerMode && boundLic && boundLic.expired);
+  if (ownerMode) {
+    trialLimitLocked = false;
+    trialLockReason = '';
+    isAppUnlocked = true;
+    try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
+  } else if (boundLic && !licenseExpired) {
     trialLimitLocked = false;
     isAppUnlocked = true;
   } else if (licenseExpired) {
     trialLimitLocked = true;
     trialLockReason = getLicenseExpiryMessage();
   }
-  const needsActivation = licenseExpired || trialLimitLocked;
+  if (typeof syncOwnerGeneratorVisibility === 'function') {
+    syncOwnerGeneratorVisibility();
+  }
+  const needsActivation = !ownerMode && (licenseExpired || trialLimitLocked);
   const shouldLock = (needsActivation && !activationPromptDismissed) || (appPassEnabled && !isAppUnlocked);
   syncPlanCardHighlight();
   updateSubscriptionNotice();
@@ -6131,5 +6153,149 @@ const getStoreInfo = () => {
     document.addEventListener('DOMContentLoaded', () => setTimeout(applyFullGuide, 200));
   } else {
     setTimeout(applyFullGuide, 200);
+  }
+})();
+
+(() => {
+  const OWNER_PLANS = {
+    monthly: { label: 'Paket Bulanan', days: 30 },
+    yearly: { label: 'Paket Tahunan', days: 365 },
+    lifetime: { label: 'Paket Permanen', days: 0 }
+  };
+
+  let ownerSigningKey = null;
+
+  function toBase64Url(bytes) {
+    let bin = '';
+    for (const b of bytes) bin += String.fromCharCode(b);
+    return btoa(bin).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+  }
+
+  function fromBase64ToBytes(b64) {
+    const clean = String(b64 || '').replace(/\s+/g, '');
+    const bin = atob(clean);
+    return Uint8Array.from(bin, ch => ch.charCodeAt(0));
+  }
+
+  function setOwnerGenStatus(msg) {
+    const el = document.getElementById('ownerGenStatus');
+    if (el) el.textContent = msg;
+  }
+
+  window.syncOwnerGeneratorVisibility = function syncOwnerGeneratorVisibility() {
+    const box = document.getElementById('ownerGeneratorSection');
+    const isOwner = typeof isOwnerDevice === 'function' && isOwnerDevice();
+    if (!box) return;
+    if (!isOwner) {
+      box.classList.add('hidden');
+      box.style.display = 'none';
+      const privInput = document.getElementById('ownerPrivateKeyInput');
+      if (privInput) privInput.value = '';
+      ownerSigningKey = null;
+      return;
+    }
+    box.classList.remove('hidden');
+    box.style.display = '';
+    const badge = document.getElementById('ownerActiveDeviceBadge');
+    if (badge) badge.textContent = `OWNER AKTIF · ${getCurrentNormalizedDeviceId()}`;
+  };
+
+  async function handleOwnerUnlockKey() {
+    const privInput = document.getElementById('ownerPrivateKeyInput');
+    const genBtn = document.getElementById('ownerGenerateCodeBtn');
+    try {
+      if (!isOwnerDevice()) throw new Error('Perangkat ini bukan perangkat OWNER terdaftar.');
+      const raw = (privInput?.value || '').trim();
+      if (!raw) throw new Error('Tempel kunci privat penjual terlebih dahulu.');
+      const keyBytes = fromBase64ToBytes(raw);
+      ownerSigningKey = await crypto.subtle.importKey('pkcs8', keyBytes, { name: 'Ed25519' }, false, ['sign']);
+      if (genBtn) genBtn.disabled = false;
+      setOwnerGenStatus('Kunci privat valid dan siap menandatangani kode SBA1.');
+      if (typeof showToast === 'function') showToast('Kunci privat OWNER siap digunakan.', 'success', 3000);
+    } catch (err) {
+      ownerSigningKey = null;
+      if (genBtn) genBtn.disabled = true;
+      setOwnerGenStatus('Kunci tidak valid: ' + (err?.message || err));
+    }
+  }
+
+  function handleOwnerClearKey() {
+    const privInput = document.getElementById('ownerPrivateKeyInput');
+    const genBtn = document.getElementById('ownerGenerateCodeBtn');
+    if (privInput) privInput.value = '';
+    ownerSigningKey = null;
+    if (genBtn) genBtn.disabled = true;
+    setOwnerGenStatus('Kunci privat dibersihkan dari layar.');
+  }
+
+  async function handleOwnerGenerateCode() {
+    const targetInput = document.getElementById('ownerTargetDeviceId');
+    const planSelect = document.getElementById('ownerTargetPlan');
+    const resBox = document.getElementById('ownerGeneratedResultBox');
+    const codeOut = document.getElementById('ownerGeneratedCodeText');
+    const metaOut = document.getElementById('ownerGeneratedMetaText');
+    try {
+      if (!isOwnerDevice()) throw new Error('Akses generator hanya untuk perangkat OWNER.');
+      if (!ownerSigningKey) throw new Error('Periksa kunci privat penjual terlebih dahulu.');
+      const targetDev = String(targetInput?.value || '').trim().toUpperCase();
+      if (!/^BRK-[A-Z0-9]{8}$/.test(targetDev)) {
+        throw new Error('ID Perangkat pelanggan harus berformat BRK-XXXXXXXX (8 karakter).');
+      }
+      const planKey = String(planSelect?.value || 'monthly');
+      const plan = OWNER_PLANS[planKey] || OWNER_PLANS.monthly;
+      const issuedAt = Date.now();
+      const expiresAt = plan.days ? issuedAt + plan.days * 86400000 : 0;
+      const nonceBytes = window.crypto.getRandomValues(new Uint8Array(12));
+      const payload = {
+        version: 1,
+        product: 'SMART_BANK_AGEN',
+        deviceId: targetDev,
+        planKey,
+        issuedAt,
+        expiresAt,
+        nonce: toBase64Url(nonceBytes)
+      };
+      const payloadBytes = new TextEncoder().encode(JSON.stringify(payload));
+      const sigBuffer = await crypto.subtle.sign({ name: 'Ed25519' }, ownerSigningKey, payloadBytes);
+      const code = `SBA1.${toBase64Url(payloadBytes)}.${toBase64Url(new Uint8Array(sigBuffer))}`;
+
+      if (codeOut) codeOut.textContent = code;
+      if (metaOut) {
+        metaOut.textContent = `Perangkat: ${targetDev} | Paket: ${plan.label} | Berlaku sampai: ${plan.days ? new Date(expiresAt).toLocaleString('id-ID') : 'Permanen'}`;
+      }
+      if (resBox) resBox.classList.remove('hidden');
+      setOwnerGenStatus(`Kode aktivasi berhasil dibuat untuk ${targetDev}.`);
+    } catch (err) {
+      setOwnerGenStatus('Gagal membuat kode: ' + (err?.message || err));
+    }
+  }
+
+  function bindOwnerGeneratorEvents() {
+    document.getElementById('ownerUnlockKeyBtn')?.addEventListener('click', handleOwnerUnlockKey);
+    document.getElementById('ownerClearKeyBtn')?.addEventListener('click', handleOwnerClearKey);
+    document.getElementById('ownerGenerateCodeBtn')?.addEventListener('click', handleOwnerGenerateCode);
+    document.getElementById('ownerCopyCodeBtn')?.addEventListener('click', async () => {
+      const code = document.getElementById('ownerGeneratedCodeText')?.textContent || '';
+      if (!code) return;
+      if (typeof copyTextWithToast === 'function') await copyTextWithToast(code, 'Kode Aktivasi SBA1');
+    });
+    document.getElementById('ownerCopyMsgBtn')?.addEventListener('click', async () => {
+      const code = document.getElementById('ownerGeneratedCodeText')?.textContent || '';
+      const meta = document.getElementById('ownerGeneratedMetaText')?.textContent || '';
+      if (!code) return;
+      const msg = `KODE AKTIVASI SMART BANK AGEN\n${meta}\nKode Aktivasi: ${code}\n\nTempel kode tersebut pada kolom aktivasi di aplikasi Smart Bank Agen.`;
+      if (typeof copyTextWithToast === 'function') await copyTextWithToast(msg, 'Pesan Aktivasi');
+    });
+  }
+
+  const initOwnerUi = () => {
+    bindOwnerGeneratorEvents();
+    window.syncOwnerGeneratorVisibility();
+  };
+
+  if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', () => setTimeout(initOwnerUi, 100));
+  } else {
+    setTimeout(initOwnerUi, 100);
   }
 })();
