@@ -6293,7 +6293,7 @@ const getStoreInfo = () => {
     setOwnerGenStatus('Kunci privat dibersihkan dari layar.');
   }
 
-async function handleOwnerGenerateCode() {
+  async function handleOwnerGenerateCode() {
     const targetInput = document.getElementById('ownerTargetDeviceId');
     const planSelect = document.getElementById('ownerTargetPlan');
     const resBox = document.getElementById('ownerGeneratedResultBox');
@@ -6301,13 +6301,16 @@ async function handleOwnerGenerateCode() {
     const metaOut = document.getElementById('ownerGeneratedMetaText');
     try {
       if (!isOwnerDevice()) throw new Error('Akses generator hanya untuk perangkat OWNER.');
+      if (!ownerSigningKey) throw new Error('Periksa kunci privat penjual terlebih dahulu.');
       const targetDev = String(targetInput?.value || '').trim().toUpperCase();
       if (!/^BRK-[A-Z0-9]{8}$/.test(targetDev)) {
         throw new Error('ID Perangkat pelanggan harus berformat BRK-XXXXXXXX (8 karakter).');
       }
       const planKey = String(planSelect?.value || 'monthly');
       const plan = OWNER_PLANS[planKey] || OWNER_PLANS.monthly;
-      const issuedAt = Date.now();
+const shortPlanMap = { monthly: 'm', yearly: 'y', lifetime: 'l' };
+const planCodeMap = { monthly: 0, yearly: 1, lifetime: 2 };
+const issuedAt = Date.now();
       const expiresAt = plan.days ? issuedAt + plan.days * 86400000 : 0;
       const code = generateShort12Code(targetDev, planKey);
 
@@ -6321,6 +6324,7 @@ async function handleOwnerGenerateCode() {
       setOwnerGenStatus('Gagal membuat kode: ' + (err?.message || err));
     }
   }
+
   function bindOwnerGeneratorEvents() {
     document.getElementById('ownerUnlockKeyBtn')?.addEventListener('click', handleOwnerUnlockKey);
     document.getElementById('ownerClearKeyBtn')?.addEventListener('click', handleOwnerClearKey);
