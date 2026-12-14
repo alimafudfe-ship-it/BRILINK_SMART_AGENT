@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Panel Penjual — Smart Bank Agen</title>
+<style>
+:root{font-family:system-ui,Segoe UI,Arial;color:#172033;background:#eaf2fb}*{box-sizing:border-box}body{margin:0;padding:20px}.wrap{max-width:760px;margin:24px auto}.head{background:linear-gradient(120deg,#073b70,#0877bd);color:#fff;border-radius:16px;padding:22px}.head h1{margin:0;font-size:22px}.head p{margin:6px 0 0;color:#e6f2ff}.card{background:#fff;border:1px solid #cbdced;border-radius:14px;padding:18px;margin-top:14px;box-shadow:0 5px 20px #163b5c12}.field{margin:12px 0}.field label{display:block;font-size:13px;font-weight:700;margin-bottom:6px}.field input,.field select,.field textarea{width:100%;padding:12px;border:1px solid #b8cbe0;border-radius:9px;font:inherit}.btn{border:0;border-radius:9px;padding:11px 15px;background:#0b5da8;color:white;font-weight:700;cursor:pointer}.btn.secondary{background:#e4effb;color:#0d3f73;border:1px solid #b8cbe0}.row{display:flex;gap:8px;flex-wrap:wrap}.hint{font-size:12px;color:#526477;line-height:1.5}.status{padding:10px;border-radius:9px;background:#eff6ff;color:#174675;font-size:13px;margin-top:10px;white-space:pre-wrap}.result{font:12px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere;background:#ecfdf5;border:1px solid #86d9b3;border-radius:9px;padding:12px;margin-top:12px}.hidden{display:none}.warn{background:#fff7e6;border:1px solid #f3d18b;color:#744c08;padding:12px;border-radius:9px;font-size:12px;line-height:1.5}small{color:#5b6c7d}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="head"><h1>PANEL PENJUAL</h1><p>Smart Bank Agen · Generator Kode Aktivasi Perangkat</p></header>
+  <section class="card">
+    <h2 style="margin:0 0 8px">Akses Kunci Penjual</h2>
+    <p class="hint">Masukkan isi file <b>SELLER_PRIVATE_KEY.txt</b>. Jangan pernah mengirim file atau kunci ini kepada pembeli, dan jangan mengunggah folder panel penjual ke hosting aplikasi pembeli.</p>
+    <div class="field"><label for="privateKey">Kunci privat penjual (Base64)</label><textarea id="privateKey" rows="3" autocomplete="off" spellcheck="false" placeholder="Tempel kunci privat dari file SELLER_PRIVATE_KEY.txt"></textarea></div>
+    <div class="row"><button class="btn" id="unlockKey">Periksa Kunci Penjual</button><button class="btn secondary" id="clearKey">Bersihkan</button></div>
+    <div id="keyStatus" class="status">Kunci penjual belum diperiksa.</div>
+  </section>
+  <section class="card">
+    <h2 style="margin:0 0 8px">Buat Kode Aktivasi Pembeli</h2>
+    <div class="field"><label for="deviceId">ID HP/PC Pembeli</label><input id="deviceId" maxlength="12" placeholder="Contoh: BRK-A1B2C3D4" autocomplete="off"></div>
+    <div class="field"><label for="plan">Pilih paket</label><select id="plan"><option value="monthly">Paket Bulanan — 30 hari</option><option value="yearly">Paket Tahunan — 365 hari</option><option value="lifetime">Paket Permanen — tanpa kedaluwarsa</option></select></div>
+    <div class="row"><button class="btn" id="generate" disabled>Buat Kode Aktivasi</button></div>
+    <div id="resultBox" class="hidden"><div class="result"><div><b>Kode aktivasi:</b></div><div id="code"></div><div style="margin-top:8px"><b>Perangkat:</b> <span id="outDevice"></span><br><b>Paket:</b> <span id="outPlan"></span><br><b>Berlaku sampai:</b> <span id="outExpiry"></span></div></div>
+      <div class="row" style="margin-top:10px"><button class="btn secondary" id="copyCode">Salin Kode</button><button class="btn secondary" id="copyMessage">Salin Pesan untuk Pembeli</button></div></div>
+    <div id="status" class="status">Masukkan kunci privat penjual terlebih dahulu.</div>
+  </section>
+  <section class="card"><div class="warn"><b>Catatan keamanan</b><br>Generator bekerja secara offline dan menandatangani kode dengan Ed25519. Kode hanya cocok untuk ID perangkat yang tertulis di dalamnya. Simpan kunci privat di tempat aman dan buat salinan cadangan terenkripsi. Karena sistem offline, lisensi yang sudah diterbitkan tidak dapat dicabut dari jarak jauh. Pemeriksaan masa berlaku juga bergantung pada jam perangkat pembeli.</div></section>
+</div>
+<script>
+'use strict';
+const $=id=>document.getElementById(id);
+let signingKey=null;
+const plans={monthly:{label:'Paket Bulanan',days:30},yearly:{label:'Paket Tahunan',days:365},lifetime:{label:'Paket Permanen',days:0}};
+function bytesToBase64Url(bytes){let binary='';for(const b of bytes)binary+=String.fromCharCode(b);return btoa(binary).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');}
+function base64ToBytes(value){const clean=String(value||'').replace(/\s+/g,'');const bin=atob(clean);return Uint8Array.from(bin,c=>c.charCodeAt(0));}
+function showStatus(id,msg){$(id).textContent=msg;}
+$('unlockKey').addEventListener('click',async()=>{
+  try{
+    const raw=$('privateKey').value.trim();if(!raw)throw new Error('Tempel kunci privat terlebih dahulu.');
+    signingKey=await crypto.subtle.importKey('pkcs8',base64ToBytes(raw),{name:'Ed25519'},false,['sign']);
+    $('generate').disabled=false;showStatus('keyStatus','Kunci penjual valid dan siap digunakan pada halaman ini.');showStatus('status','Siap membuat kode aktivasi.');
+  }catch(e){signingKey=null;$('generate').disabled=true;showStatus('keyStatus','Kunci tidak valid: '+e.message);}
+});
+$('clearKey').addEventListener('click',()=>{$('privateKey').value='';signingKey=null;$('generate').disabled=true;showStatus('keyStatus','Kunci penjual dibersihkan dari halaman.');showStatus('status','Masukkan kunci privat penjual terlebih dahulu.');});
+$('generate').addEventListener('click',async()=>{
+  try{
+    if(!signingKey)throw new Error('Periksa kunci penjual terlebih dahulu.');
+    const deviceId=$('deviceId').value.trim().toUpperCase();if(!/^BRK-[A-Z0-9]{8}$/.test(deviceId))throw new Error('Format ID perangkat harus BRK-XXXXXXXX (8 karakter).');
+    const planKey=$('plan').value;const plan=plans[planKey];const issuedAt=Date.now();const expiresAt=plan.days?issuedAt+plan.days*86400000:0;
+    const payload={version:1,product:'SMART_BANK_AGEN',deviceId,planKey,issuedAt,expiresAt,nonce:bytesToBase64Url(crypto.getRandomValues(new Uint8Array(12)))};
+    const payloadBytes=new TextEncoder().encode(JSON.stringify(payload));const signature=new Uint8Array(await crypto.subtle.sign({name:'Ed25519'},signingKey,payloadBytes));
+    const code='SBA1.'+bytesToBase64Url(payloadBytes)+'.'+bytesToBase64Url(signature);
+    $('code').textContent=code;$('outDevice').textContent=deviceId;$('outPlan').textContent=plan.label;
+    $('outExpiry').textContent=plan.days?new Date(expiresAt).toLocaleString('id-ID'):'Permanen';$('resultBox').classList.remove('hidden');
+    showStatus('status','Kode berhasil dibuat. Kirim kode ini kepada pembeli yang memiliki ID perangkat tersebut.');
+  }catch(e){showStatus('status','Gagal membuat kode: '+e.message);}
+});
+$('copyCode').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('code').textContent);showStatus('status','Kode aktivasi berhasil disalin.');}catch(e){showStatus('status','Salin kode secara manual dari kotak hijau.');}});
+$('copyMessage').addEventListener('click',async()=>{const msg='KODE AKTIVASI SMART BANK AGEN\nID Perangkat: '+$('outDevice').textContent+'\nPaket: '+$('outPlan').textContent+'\nKode Aktivasi: '+$('code').textContent+'\n\nTempel kode tersebut pada kolom aktivasi di aplikasi Smart Bank Agen.';try{await navigator.clipboard.writeText(msg);showStatus('status','Pesan untuk pembeli berhasil disalin.');}catch(e){showStatus('status',msg);}});
+</script>
+</body></html>

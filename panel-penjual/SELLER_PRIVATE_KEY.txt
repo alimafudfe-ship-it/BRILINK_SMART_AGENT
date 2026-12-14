@@ -1,0 +1,6 @@
+KUNCI PRIVAT PENJUAL SMART BANK AGEN
+Simpan file ini secara rahasia. Jangan kirim kepada pembeli dan jangan unggah ke hosting aplikasi pembeli.
+
+MC4CAQAwBQYDK2VwBCIEIPNR5Bl1rZmijPRK8Ka1sfpfeXmt/gvTCwT+DdaeEmz4
+
+Jika kunci ini hilang, kode baru yang ditandatangani dengan kunci publik berbeda tidak akan cocok dengan aplikasi pembeli yang sudah dipasang. Simpan beberapa salinan di tempat aman.
