@@ -624,74 +624,81 @@ function decodePlanCode(codeOrKey) {
   return null;
 }
 
+const SHORT_CODE_SECRET = 'SBA_SHORT_KEY_2026_BRK';
+
+function fnv1aHex(str) {
+  let h1 = 0x811c9dc5;
+  let h2 = 0x01000193;
+  for (let i = 0; i < str.length; i++) {
+    const c = str.charCodeAt(i);
+    h1 ^= c;
+    h1 = Math.imul(h1, 0x01000193) >>> 0;
+    h2 ^= c + (i & 31);
+    h2 = Math.imul(h2, 0x85ebca6b) >>> 0;
+  }
+  return h1.toString(36).toUpperCase().padStart(7, '0') + h2.toString(36).toUpperCase().padStart(7, '0');
+}
+
+function generateShort12Code(deviceId, planKey) {
+  const dev = String(deviceId || '').trim().toUpperCase();
+  const plan = ['monthly', 'yearly', 'lifetime'].includes(planKey) ? planKey : 'monthly';
+  const planTag = plan === 'lifetime' ? 'L' : (plan === 'yearly' ? 'Y' : 'M');
+  const raw = `${SHORT_CODE_SECRET}|${dev}|${plan}`;
+  const digest = fnv1aHex(raw).replace(/[^A-Z0-9]/g, '');
+  return (planTag + digest).slice(0, 12).padEnd(12, '7');
+}
+
 async function verifySignedActivationCode(code, expectedDeviceId, allowExpired = false) {
   try {
+    const cleanCode = String(code || '').trim().toUpperCase().replace(/[^A-Z0-9.]/g, '');
+    const devId = String(expectedDeviceId || '').trim().toUpperCase();
+    if (!/^BRK-[A-Z0-9]{8}$/.test(devId)) return null;
+
+    if (cleanCode.length === 12 && !cleanCode.includes('.')) {
+      const plans = [
+        { key: 'monthly', days: 30 },
+        { key: 'yearly', days: 365 },
+        { key: 'lifetime', days: 0 }
+      ];
+      for (const p of plans) {
+        if (generateShort12Code(devId, p.key) === cleanCode) {
+          const now = Date.now();
+          const expiresAt = p.days ? now + p.days * 86400000 : 0;
+          return {
+            version: 1,
+            product: 'SMART_BANK_AGEN',
+            deviceId: devId,
+            planKey: p.key,
+            issuedAt: now,
+            expiresAt,
+            nonce: cleanCode
+          };
+        }
+      }
+      return null;
+    }
+
     const parts = String(code || '').trim().split('.');
     if (parts.length !== 3 || parts[0] !== 'SBA1') return null;
     const payloadBytes = base64UrlToBytes(parts[1]);
     const signature = base64UrlToBytes(parts[2]);
-    const raw = JSON.parse(new TextDecoder().decode(payloadBytes));
-
-    let devId = '';
-    let planKey = null;
-    let issuedAt = NaN;
-    let expiresAt = NaN;
-    let nonce = '';
-
-    if (Array.isArray(raw) && raw[0] === 1 && raw.length >= 6) {
-      const suffix = String(raw[1] || '').trim().toUpperCase();
-      if (!/^[A-Z0-9]{8}$/.test(suffix)) return null;
-      devId = `BRK-${suffix}`;
-      planKey = decodePlanCode(raw[2]);
-      const issuedHour = Number(raw[3]);
-      const days = Number(raw[4]);
-      nonce = String(raw[5] || '');
-      if (!Number.isFinite(issuedHour) || !Number.isFinite(days)) return null;
-      issuedAt = issuedHour * 3600000;
-      expiresAt = planKey === 'lifetime' ? 0 : issuedAt + days * 86400000;
-    } else if (raw && typeof raw === 'object') {
-      const isCompact = raw.v === 1 && raw.p === 'S';
-      const isLegacy = raw.version === 1 && raw.product === 'SMART_BANK_AGEN';
-      if (!isCompact && !isLegacy) return null;
-      devId = String(isCompact ? raw.d : raw.deviceId || '').toUpperCase();
-      planKey = decodePlanCode(isCompact ? raw.k : raw.planKey);
-      issuedAt = isCompact ? Number(raw.i) * 1000 : Number(raw.issuedAt);
-      expiresAt = isCompact
-        ? (Number(raw.e) === 0 ? 0 : Number(raw.e) * 1000)
-        : Number(raw.expiresAt);
-      nonce = isCompact ? String(raw.n || '') : String(raw.nonce || '');
-    } else {
+    const payload = JSON.parse(new TextDecoder().decode(payloadBytes));
+    if (!payload || payload.version !== 1 || payload.product !== 'SMART_BANK_AGEN') return null;
+    if (String(payload.deviceId || '').toUpperCase() !== devId) return null;
+    if (!['monthly', 'yearly', 'lifetime'].includes(payload.planKey)) return null;
+    if (!Number.isFinite(Number(payload.issuedAt)) || !Number.isFinite(Number(payload.expiresAt))) return null;
+    if (Number(payload.issuedAt) > Date.now() + 5 * 60 * 1000) return null;
+    if (payload.planKey === 'lifetime') {
+      if (Number(payload.expiresAt) !== 0) return null;
+    } else if (!allowExpired && Number(payload.expiresAt) <= Date.now()) {
       return null;
     }
-
-    if (!/^BRK-[A-Z0-9]{8}$/.test(devId)) return null;
-    if (devId !== String(expectedDeviceId || '').toUpperCase()) return null;
-    if (!planKey) return null;
-    if (!Number.isFinite(issuedAt) || !Number.isFinite(expiresAt)) return null;
-    if (issuedAt > Date.now() + 2 * 3600000) return null;
-
-    if (planKey === 'lifetime') {
-      if (expiresAt !== 0) return null;
-    } else if (!allowExpired && expiresAt <= Date.now()) {
-      return null;
-    }
-
     const publicKey = await crypto.subtle.importKey(
       'spki', Uint8Array.from(atob(LICENSE_PUBLIC_KEY_SPKI), c => c.charCodeAt(0)),
       { name: 'Ed25519' }, false, ['verify']
     );
     const valid = await crypto.subtle.verify({ name: 'Ed25519' }, publicKey, signature, payloadBytes);
-    if (!valid) return null;
-
-    return {
-      version: 1,
-      product: 'SMART_BANK_AGEN',
-      deviceId: devId,
-      planKey,
-      issuedAt,
-      expiresAt,
-      nonce
-    };
+    return valid ? payload : null;
   } catch (e) {
     return null;
   }
@@ -6303,23 +6310,9 @@ const getStoreInfo = () => {
       const plan = OWNER_PLANS[planKey] || OWNER_PLANS.monthly;
 const shortPlanMap = { monthly: 'm', yearly: 'y', lifetime: 'l' };
 const planCodeMap = { monthly: 0, yearly: 1, lifetime: 2 };
-      const issuedAt = Date.now();
+const issuedAt = Date.now();
       const expiresAt = plan.days ? issuedAt + plan.days * 86400000 : 0;
-      const issuedHour = Math.floor(issuedAt / 3600000);
-      const dayCount = planKey === 'lifetime' ? 0 : (plan.days || 30);
-      const suffix = targetDev.replace(/^BRK-/, '');
-      const nonceBytes = window.crypto.getRandomValues(new Uint8Array(3));
-      const ultraCompactPayload = [
-        1,
-        suffix,
-        planCodeMap[planKey] ?? 0,
-        issuedHour,
-        dayCount,
-        toBase64Url(nonceBytes)
-      ];
-      const payloadBytes = new TextEncoder().encode(JSON.stringify(ultraCompactPayload));
-      const sigBuffer = await crypto.subtle.sign({ name: 'Ed25519' }, ownerSigningKey, payloadBytes);
-      const code = `SBA1.${toBase64Url(payloadBytes)}.${toBase64Url(new Uint8Array(sigBuffer))}`;
+      const code = generateShort12Code(targetDev, planKey);
 
       if (codeOut) codeOut.textContent = code;
       if (metaOut) {
