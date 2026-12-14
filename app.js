@@ -624,7 +624,7 @@ function decodePlanCode(codeOrKey) {
   return null;
 }
 
-const SHORT_CODE_SECRET = 'SBA_SHORT_KEY_2026_BRK';
+const SHORT_CODE_SECRET = 'SBA26BRK';
 
 function fnv1aHex(str) {
   let h1 = 0x811c9dc5;
