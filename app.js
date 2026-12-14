@@ -231,7 +231,7 @@ function recordBankId(name, row) {
     if (explicit === 'syariah') return 'bank-bsi';
     return explicit;
   }
-  const identityText = row?.agentIdentity?.bankIdentity || row?.bankIdentity || '';
+  const identityText = row?.agentIdentity?.bankDisplayName || row?.bankDisplayName || row?.agentIdentity?.bankIdentity || row?.bankIdentity || '';
   if (identityText) {
     const profiles = readAgentProfiles();
     const matched = Object.values(profiles).find(p =>
@@ -473,15 +473,10 @@ async function hashSecret(plain, salt = 'brilink-v044') {
 
 function loadTrialLockState() {
   try {
-    if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
+    if (isAdminUnlockedSession()) {
       trialLimitLocked = false;
       trialLockReason = '';
       isAppUnlocked = true;
-      return;
-    }
-    if (isAdminUnlockedSession() || isDesktopAdminDevice()) {
-      trialLimitLocked = false;
-      trialLockReason = '';
       try { localStorage.removeItem(LOCK_STORAGE_KEY); } catch (e) {}
       return;
     }
@@ -531,13 +526,9 @@ function setAdminUnlockedSession(active = true) {
 }
 
 function isDesktopAdminDevice() {
-  try {
-    const ua = navigator.userAgent || '';
-    const isMobile = /Android|webOS|iPhone|iPad|iPod|BlackBerry|IEMobile|Opera Mini/i.test(ua) || (window.matchMedia && window.matchMedia('(max-width: 760px)').matches);
-    return !isMobile;
-  } catch (e) {
-    return false;
-  }
+  // Ukuran layar/perangkat bukan bukti kepemilikan. Admin harus membuka sesi
+  // melalui mekanisme admin; jangan memberi akses penuh otomatis pada semua PC.
+  return false;
 }
 
 function activateAdminMode(labelMsg = 'Mode Admin aktif — akses penuh terbuka.') {
@@ -667,6 +658,18 @@ function getValidBoundLicense() {
   }
 }
 
+function getLicenseTimeState() {
+  const license = getValidBoundLicense();
+  if (!license) return { license: null, expired: false, remainingMs: 0, remainingDays: 0 };
+  if (license.planKey === 'lifetime' || license.isLifetime) {
+    return { license, expired: false, remainingMs: Infinity, remainingDays: Infinity };
+  }
+  const expiresAt = Number(license.expiresAt) || 0;
+  const remainingMs = Math.max(0, expiresAt - Date.now());
+  const expired = Boolean(license.expired) || !expiresAt || remainingMs <= 0;
+  return { license, expired, remainingMs: expired ? 0 : remainingMs, remainingDays: expired ? 0 : Math.ceil(remainingMs / 86400000) };
+}
+
 function getLicenseExpiryMessage() {
   const state = getLicenseTimeState();
   if (!state.license || !state.expired) return '';
@@ -749,8 +752,12 @@ function copyBuyerActivationReply() {
 async function handleGenerateBuyerCode() {
   const rawDev = ($('sellerBuyerDeviceInput')?.value || '').trim().toUpperCase();
   const plan = getLicensePlanConfig($('sellerPlanSelect')?.value);
-  if (!rawDev || rawDev.length < 4) {
-    showToast('Masukkan ID HP pembeli terlebih dahulu (contoh: BRK-A1B2C3D4).', 'warn', 3800);
+  if (!/^BRK-[A-Z0-9]{8}$/.test(rawDev)) {
+    showToast('Format ID HP tidak valid. Gunakan ID perangkat lengkap, contoh: BRK-A1B2C3D4.', 'warn', 4200);
+    return;
+  }
+  if (!isAdminUnlockedSession()) {
+    showToast('Generator kode hanya dapat digunakan setelah sesi Admin dibuka.', 'error', 4200);
     return;
   }
   const code = await computeDeviceActivationCode(rawDev, plan.key);
@@ -933,12 +940,12 @@ async function handleUnlockSubmit(e) {
     return;
   }
   if (/^BRK-[A-Z0-9]{6,10}$/.test(upperEntered)) {
-    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `"${upperEntered}" adalah ID Perangkat, bukan Kode Aktivasi. Kirim ID Perangkat ke WA ${ACTIVATION_WA}, lalu masukkan Kode Aktivasi (format BRK30-XXXX-XXXX atau BRK365-XXXX-XXXX) yang diberikan admin.`;
+    if ($('unlockErrorMsg')) $('unlockErrorMsg').textContent = `"${upperEntered}" adalah ID Perangkat, bukan Kode Aktivasi. Kirim ID Perangkat ke WA ${ACTIVATION_WA}, lalu masukkan Kode Aktivasi (format BRK30-XXXX-XXXX, BRK365-XXXX-XXXX, atau BRKLIFE-XXXX-XXXX) yang diberikan admin.`;
     if ($('unlockPassInput')) $('unlockPassInput').select();
     return;
   }
-  if (/^BRK(30|365)-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(upperEntered)) {
-    const planKey = upperEntered.startsWith('BRK365-') ? 'yearly' : 'monthly';
+  if (/^BRK(30|365|LIFE)-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(upperEntered)) {
+    const planKey = upperEntered.startsWith('BRKLIFE-') ? 'lifetime' : (upperEntered.startsWith('BRK365-') ? 'yearly' : 'monthly');
     const expectedCode = await computeDeviceActivationCode(curDev, planKey);
     if (upperEntered === expectedCode) {
       saveBoundLicense(curDev, planKey, upperEntered);
@@ -1142,56 +1149,84 @@ async function clearStore(name) {
   for (const row of rows) await del(name, name === 'rates' ? row.type : row.id);
 }
 
-function bankIdFromIdentity(rawBank) {
-  const txt = String(rawBank || '').trim();
-  if (!txt) return 'unidentified';
+function bankIdFromIdentity(rawBank, preferredBankId = '') {
   const profiles = readAgentProfiles();
-  const matched = Object.values(profiles).find(
-    p => String(p.bankIdentity || '').toLowerCase() === txt.toLowerCase() ||
-         String(p.bankDisplayName || '').toLowerCase() === txt.toLowerCase()
-  );
-  if (matched) return matched.id;
-  return inferBankCategory(txt) === 'syariah' ? 'bank-bsi' : 'bank-bri';
+  if (preferredBankId && profiles[preferredBankId]) return preferredBankId;
+  const txt = String(rawBank || '').trim().toLowerCase();
+  if (!txt) return 'unidentified';
+
+  // Nama tampilan lebih spesifik daripada identitas preset seperti "Bank lainnya".
+  const displayMatches = Object.values(profiles).filter(p => String(p.bankDisplayName || '').trim().toLowerCase() === txt);
+  if (displayMatches.length === 1) return displayMatches[0].id;
+  if (displayMatches.length > 1) return 'unidentified';
+
+  const identityMatches = Object.values(profiles).filter(p => String(p.bankIdentity || '').trim().toLowerCase() === txt);
+  if (identityMatches.length === 1) return identityMatches[0].id;
+  if (identityMatches.length > 1) return 'unidentified';
+
+  if (/^(bri|brilink|bri \/ brilink)$/.test(txt)) return profiles['bank-bri'] ? 'bank-bri' : 'unidentified';
+  if (/^(bsi|bsi \(bank syariah indonesia\))$/.test(txt)) return profiles['bank-bsi'] ? 'bank-bsi' : 'unidentified';
+  return 'unidentified';
 }
 
 async function migrateLegacyBankScopes() {
   if (!db) return;
-  const rawCards = await req(store('cards').getAll()).catch(()=>[]);
+  const profiles = readAgentProfiles();
+  const validProfileId = id => Boolean(id && profiles[id]);
+  const legacyBankId = value => {
+    if (value === 'conventional') return validProfileId('bank-bri') ? 'bank-bri' : 'unidentified';
+    if (value === 'syariah') return validProfileId('bank-bsi') ? 'bank-bsi' : 'unidentified';
+    return validProfileId(value) ? value : '';
+  };
+
+  const rawCards = await req(store('cards').getAll()).catch(() => []);
   const cardMap = new Map(rawCards.map(c => [c.id, c]));
   for (const c of rawCards) {
-    const explicit = (c.bankId === 'conventional' || c.bankId === 'syariah') ? c.bankId : null;
-    const expected = explicit || bankIdFromIdentity(c.bankIdentity) || 'unidentified';
-    if (c.bankId !== expected) await putRaw('cards', { ...c, bankId:expected });
+    const keep = legacyBankId(c.bankId);
+    const inferred = bankIdFromIdentity(c.bankDisplayName || c.bankIdentity);
+    const expected = keep || (inferred !== 'unidentified' ? inferred : (Object.keys(profiles).length === 1 ? Object.keys(profiles)[0] : 'unidentified'));
+    if (c.bankId !== expected) await putRaw('cards', { ...c, bankId: expected });
   }
-  const rawTxs = await req(store('transactions').getAll()).catch(()=>[]);
+
+  const rawTxs = await req(store('transactions').getAll()).catch(() => []);
   for (const t of rawTxs) {
     const linked = cardMap.get(t.customerId);
-    const identity = t.agentIdentity || (linked && (linked.bankIdentity || linked.bankId === 'conventional' || linked.bankId === 'syariah') ? {
-      bankIdentity: linked.bankIdentity || (linked.bankId === 'syariah' ? 'BSI' : 'BRI'),
+    const keep = legacyBankId(t.bankId);
+    const linkedBank = linked ? legacyBankId(linked.bankId) : '';
+    const identity = t.agentIdentity || (linked ? {
+      bankIdentity: linked.bankIdentity || '',
+      bankDisplayName: linked.bankDisplayName || '',
       storeName: linked.storeName || '', agent: linked.agent || '', agentNo: linked.agentNo || '', address: linked.address || ''
     } : null);
-    const explicit = (t.bankId === 'conventional' || t.bankId === 'syariah') ? t.bankId : null;
-    const expected = explicit || bankIdFromIdentity(identity?.bankIdentity || t.bankIdentity) || (linked?.bankId === 'conventional' || linked?.bankId === 'syariah' ? linked.bankId : 'unidentified');
-    const next = { ...t, bankId:expected };
+    const inferred = bankIdFromIdentity(identity?.bankDisplayName || identity?.bankIdentity || t.bankIdentity);
+    const expected = keep || linkedBank || (inferred !== 'unidentified' ? inferred : (Object.keys(profiles).length === 1 ? Object.keys(profiles)[0] : 'unidentified'));
+    const next = { ...t, bankId: expected };
     if (!next.agentIdentity && identity) next.agentIdentity = identity;
     if (JSON.stringify(next) !== JSON.stringify(t)) await putRaw('transactions', next);
   }
-  for (const name of ['cashbook','expenses']) {
-    const rows = await req(store(name).getAll()).catch(()=>[]);
+
+  for (const name of ['cashbook', 'expenses']) {
+    const rows = await req(store(name).getAll()).catch(() => []);
     for (const row of rows) {
-      const explicit = (row.bankId === 'conventional' || row.bankId === 'syariah') ? row.bankId : null;
-      const expected = explicit || bankIdFromIdentity(row.bankIdentity || row.agentIdentity?.bankIdentity) || 'unidentified';
-      if (row.bankId !== expected) await putRaw(name, { ...row, bankId:expected });
+      const keep = legacyBankId(row.bankId);
+      const inferred = bankIdFromIdentity(row.bankDisplayName || row.bankIdentity || row.agentIdentity?.bankDisplayName || row.agentIdentity?.bankIdentity);
+      const expected = keep || (inferred !== 'unidentified' ? inferred : (Object.keys(profiles).length === 1 ? Object.keys(profiles)[0] : 'unidentified'));
+      if (row.bankId !== expected) await putRaw(name, { ...row, bankId: expected });
     }
   }
-  const rates = await req(store('rates').getAll()).catch(()=>[]);
+
+  const rates = await req(store('rates').getAll()).catch(() => []);
   for (const rate of rates) {
-    const expected = (rate.bankId === 'conventional' || rate.bankId === 'syariah') ? rate.bankId : 'unidentified';
-    const id = `${expected}:${rate.type}`;
-    if (rate.bankId !== expected || rate.id !== id) { if (rate.id && rate.id !== id) await delRaw('rates', rate.id); await putRaw('rates', { ...rate, bankId:expected, id }); }
+    const keep = legacyBankId(rate.bankId);
+    const legacy = rate.bankId === 'conventional' ? 'bank-bri' : (rate.bankId === 'syariah' ? 'bank-bsi' : '');
+    const bankId = keep || (validProfileId(legacy) ? legacy : (Object.keys(profiles).length === 1 ? Object.keys(profiles)[0] : 'unidentified'));
+    const id = `${bankId}:${rate.type}`;
+    if (rate.bankId !== bankId || rate.id !== id) {
+      if (rate.id && rate.id !== id) await delRaw('rates', rate.id);
+      await putRaw('rates', { ...rate, bankId, id });
+    }
   }
 }
-
 async function putRaw(name, value) {
   const inferredBank = recordBankId(name, value);
   const bankId = (value.bankId === 'conventional' || value.bankId === 'syariah' || value.bankId === 'unidentified') ? value.bankId : inferredBank;
@@ -1979,8 +2014,8 @@ async function save() {
     }
     const allCards = await all('cards');
     const isEditing = (cardFormMode === 'edit' && Boolean(currentCardId) && allCards.some(c => c.id === currentCardId));
-    if (!isEditing && allCards.length >= TRIAL_MAX_CUSTOMERS) {
-      persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Hubungi / kirim password ke nomor ${ACTIVATION_WA} untuk membuka aplikasi.`);
+    if (!isEditing && allCards.length >= TRIAL_MAX_CUSTOMERS && !hasActiveLicenseOrAdmin()) {
+      persistTrialLock(true, `Sudah memasukkan ${TRIAL_MAX_CUSTOMERS} nama nasabah. Aplikasi terkunci. Hubungi admin WhatsApp ${ACTIVATION_WA} untuk aktivasi.`);
       showToast(`Batas ${TRIAL_MAX_CUSTOMERS} nama tercapai. Aplikasi terkunci — hubungi ${ACTIVATION_WA}.`, 'warn', 5000);
       return;
     }
@@ -4036,19 +4071,35 @@ async function importData(e) {
     const incomingRates = Array.isArray(parsed.rates) ? parsed.rates : [];
     const incomingCashbook = Array.isArray(parsed.cashbook) ? parsed.cashbook : [];
     const incomingExpenses = Array.isArray(parsed.expenses) ? parsed.expenses : [];
+    if (!parsed || parsed.app !== 'SMART AGENT' || !Array.isArray(parsed.cards) || !Array.isArray(parsed.transactions) || !Array.isArray(parsed.rates) || !Array.isArray(parsed.cashbook) || !Array.isArray(parsed.expenses)) {
+      throw new Error('Format backup tidak dikenali atau tidak lengkap. Tidak ada data yang diubah.');
+    }
     if (!confirm(`Pulihkan ${incomingCards.length} kartu, ${incomingTxs.length} transaksi, dan ${incomingRates.length} tarif dari file backup? Data lama akan diganti.`)) return;
+    if (parsed.agentProfiles && typeof parsed.agentProfiles === 'object') {
+      localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(parsed.agentProfiles));
+    }
+    if (parsed.activeBankId && parsed.agentProfiles?.[parsed.activeBankId]) {
+      activeBankId = parsed.activeBankId;
+      localStorage.setItem(ACTIVE_BANK_STORAGE_KEY, activeBankId);
+    }
     for (const name of ['cards','transactions','rates','cashbook','expenses']) {
       const existing = await all(name, {allBanks:true});
       for (const row of existing) await delRaw(name, name === 'rates' ? row.id : row.id);
     }
     for (const c of incomingCards) if (c && c.id) await putRaw('cards', c);
     for (const t of incomingTxs) if (t && t.id) await putRaw('transactions', t);
-    for (const r of incomingRates) if (r && r.type) { const safeBank = (r.bankId === 'conventional' || r.bankId === 'syariah' || r.bankId === 'unidentified') ? r.bankId : 'unidentified'; await putRaw('rates', { ...r, id:`${safeBank}:${r.type}`, bankId:safeBank }); }
+    for (const r of incomingRates) if (r && r.type) {
+      const profilesNow = parsed.agentProfiles && typeof parsed.agentProfiles === 'object' ? parsed.agentProfiles : readAgentProfiles();
+      let safeBank = String(r.bankId || '');
+      if (safeBank === 'conventional') safeBank = profilesNow['bank-bri'] ? 'bank-bri' : 'unidentified';
+      else if (safeBank === 'syariah') safeBank = profilesNow['bank-bsi'] ? 'bank-bsi' : 'unidentified';
+      else if (!profilesNow[safeBank]) safeBank = 'unidentified';
+      await putRaw('rates', { ...r, id:`${safeBank}:${r.type}`, bankId:safeBank });
+    }
     for (const x of incomingCashbook) if (x && x.id) await putRaw('cashbook', x);
     for (const x of incomingExpenses) if (x && x.id) await putRaw('expenses', x);
     await migrateLegacyBankScopes();
-    if (parsed.agentProfiles) { try { localStorage.setItem(MULTI_BANK_PROFILES_KEY, JSON.stringify(parsed.agentProfiles)); } catch(e) {} }
-    if (parsed.activeBankId) setActiveBankId(parsed.activeBankId);
+    if (parsed.activeBankId && parsed.agentProfiles?.[parsed.activeBankId]) setActiveBankId(parsed.activeBankId);
     if (parsed.agentProfiles) loadAgentProfile(parsed.agentProfiles[activeBankId] || {bankIdentity: activeBankId === 'syariah' ? 'BSI' : 'BRI'});
     updateActiveBankUi(false);
     if (parsed.teamContacts) {
@@ -4944,114 +4995,6 @@ const savedProfiles = readAgentProfiles();
   setTimeout(enhanceWaRecipientUi, 300);
 })();
 
-(() => {
-  const STORE_BY_BANK_KEY = 'brilink_store_profile_per_bank_v2';
-  let currentBankKey = '';
-
-  const readMap = () => {
-    try {
-      return JSON.parse(localStorage.getItem(STORE_BY_BANK_KEY) || '{}');
-    } catch {
-      return {};
-    }
-  };
-
-  const writeMap = (obj) => {
-    localStorage.setItem(STORE_BY_BANK_KEY, JSON.stringify(obj));
-  };
-
-  const getBankSnapshotKey = () => {
-    const agentNoEl = document.getElementById('agentNo');
-    const agentNoVal = agentNoEl ? agentNoEl.value.trim() : '';
-    const activeBadge = Array.from(document.querySelectorAll('button, div, span, p'))
-      .map((el) => (el.textContent || '').trim())
-      .find((t) => /^(BRI|BNI|MANDIRI|BCA|BSI|BTN|CIMB)/i.test(t) && t.length < 45);
-    return `${activeBadge || ''}__${agentNoVal}`.trim();
-  };
-
-  const getFields = () => ({
-    storeName: document.getElementById('storeName'),
-    agent: document.getElementById('agent'),
-    agentPhone: document.getElementById('agentPhone'),
-    address: document.getElementById('address')
-  });
-
-  const applyStoreData = (data) => {
-    const f = getFields();
-    const entries = [
-      [f.storeName, data.storeName || ''],
-      [f.agent, data.agent || ''],
-      [f.agentPhone, data.agentPhone || ''],
-      [f.address, data.address || '']
-    ];
-    for (const [el, val] of entries) {
-      if (!el) continue;
-      el.value = val;
-      el.dispatchEvent(new Event('input', { bubbles: true }));
-      el.dispatchEvent(new Event('change', { bubbles: true }));
-    }
-  };
-
-  const clearUnderlyingStoreKeys = () => {
-    for (let i = localStorage.length - 1; i >= 0; i--) {
-      const k = localStorage.key(i);
-      if (!k) continue;
-      if (/store_identity|agent_identity|store_location|profil_toko|store_profile/i.test(k) && k !== STORE_BY_BANK_KEY) {
-        localStorage.removeItem(k);
-      }
-    }
-  };
-
-  const onBankSwitch = (explicitLabel = '') => {
-    const f = getFields();
-    const map = readMap();
-
-    if (currentBankKey) {
-      map[currentBankKey] = {
-        storeName: f.storeName ? f.storeName.value : '',
-        agent: f.agent ? f.agent.value : '',
-        agentPhone: f.agentPhone ? f.agentPhone.value : '',
-        address: f.address ? f.address.value : ''
-      };
-      writeMap(map);
-    }
-
-    const detected = getBankSnapshotKey();
-    const nextKey = explicitLabel ? `${explicitLabel}__${detected.split('__')[1] || ''}` : detected;
-    currentBankKey = nextKey;
-
-    clearUnderlyingStoreKeys();
-
-    const savedForNext = (nextKey && map[nextKey]) || {
-      storeName: '',
-      agent: '',
-      agentPhone: '',
-      address: ''
-    };
-
-    applyStoreData(savedForNext);
-  };
-
-  setTimeout(() => {
-    currentBankKey = getBankSnapshotKey();
-  }, 500);
-
-  document.addEventListener('click', (e) => {
-    const btn = e.target.closest('button');
-    if (!btn) return;
-    const txt = (btn.textContent || '').trim();
-
-    if (/PILIH\s*→|\+\s*AKTIFKAN|Simpan\s*&\s*Aktifkan\s*Bank/i.test(txt)) {
-      const label =
-        btn.parentElement?.innerText?.split('\n')[0]?.trim() ||
-        btn.closest('div')?.innerText?.split('\n')[0]?.trim() ||
-        '';
-      setTimeout(() => onBankSwitch(label), 80);
-      setTimeout(() => onBankSwitch(label), 300);
-      setTimeout(() => onBankSwitch(label), 600);
-    }
-  });
-})();
 
 if (document.readyState === 'loading') {
   document.addEventListener('DOMContentLoaded', bootApp, { once: true });
@@ -5059,465 +5002,7 @@ if (document.readyState === 'loading') {
   bootApp();
 }
 
-if (document.readyState === 'loading') {
-  document.addEventListener('DOMContentLoaded', bootApp, { once: true });
-} else {
-  bootApp();
-}
-
-/* === PATCH OTOMATIS: HARGA PAKET & BATAS 20 NASABAH (SOFT LOCK) === */
 (() => {
-  const TARGET_TRIAL_CUSTOMERS = 20;
-
-  try {
-    if (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) {
-      LICENSE_PLANS.monthly = {
-        ...(LICENSE_PLANS.monthly || {}),
-        label: 'Paket Bulanan',
-        days: 30,
-        prefix: 'BRK30',
-        price: 15000,
-        priceText: 'Rp15.000'
-      };
-      LICENSE_PLANS.yearly = {
-        ...(LICENSE_PLANS.yearly || {}),
-        label: 'Paket Tahunan',
-        days: 365,
-        prefix: 'BRK365',
-        price: 99000,
-        priceText: 'Rp99.000'
-      };
-      LICENSE_PLANS.lifetime = {
-        ...(LICENSE_PLANS.lifetime || {}),
-        label: 'Paket Jual Putus',
-        days: 36500,
-        prefix: 'BRKLIFE',
-        price: 149000,
-        priceText: 'Rp149.000'
-      };
-    }
-  } catch (e) {}
-
-  const syncSellerDropdown = () => {
-    const sel = document.getElementById('sellerPlanSelect');
-    if (!sel) return;
-    sel.innerHTML = `
-      <option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option>
-      <option value="yearly">Paket Tahunan (Rp99.000 · 365 hari)</option>
-      <option value="lifetime">Paket Jual Putus (Rp149.000 · Permanen)</option>
-    `;
-  };
-
-  const hasValidAccess = () => {
-    try {
-      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
-      if (typeof isDesktopAdminDevice === 'function' && isDesktopAdminDevice()) return true;
-      if (typeof getValidBoundLicense === 'function') {
-        const lic = getValidBoundLicense();
-        if (lic && !lic.expired) return true;
-      }
-    } catch (e) {}
-    return false;
-  };
-
-  const getCustomerTotal = async () => {
-    try {
-      if (typeof getAllCards === 'function') {
-        const rows = await getAllCards();
-        if (Array.isArray(rows)) return rows.length;
-      }
-    } catch (e) {}
-    return document.querySelectorAll('.card-item, [data-card-id]').length || 0;
-  };
-
-  document.addEventListener('DOMContentLoaded', syncSellerDropdown);
-  setTimeout(syncSellerDropdown, 250);
-
-  document.addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('#saveBtn');
-    if (!btn) return;
-    const isEditing = (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') && Boolean(typeof currentCardId !== 'undefined' && currentCardId);
-    if (isEditing || hasValidAccess()) return;
-
-    const total = await getCustomerTotal();
-    if (total >= TARGET_TRIAL_CUSTOMERS) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
-      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
-      if (typeof showToast === 'function') {
-        showToast(`Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data tetap bisa dilihat, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`, 'warn', 6000);
-      }
-      const subBox = document.getElementById('subscriptionBox');
-      if (subBox) {
-        subBox.classList.remove('hidden');
-        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }
-  }, true);
-})();
-
-/* === FIX getLicenseTimeState + HARGA PAKET + BATAS 20 NASABAH === */
-(() => {
-  if (typeof window.getLicenseTimeState !== 'function') {
-    window.getLicenseTimeState = function getLicenseTimeState() {
-      try {
-        if (typeof getValidBoundLicense === 'function') {
-          const bound = getValidBoundLicense();
-          if (bound) {
-            const isExpired = Boolean(bound.expired);
-            const remainingDays = Number(bound.remainingDays ?? (isExpired ? 0 : 30));
-            return {
-              active: !isExpired,
-              expired: isExpired,
-              remainingDays,
-              plan: bound.plan || 'monthly',
-              code: bound.code || ''
-            };
-          }
-        }
-      } catch (e) {}
-      return {
-        active: false,
-        expired: false,
-        remainingDays: 0,
-        plan: '',
-        code: ''
-      };
-    };
-  }
-
-  const TARGET_TRIAL_CUSTOMERS = 20;
-
-  try {
-    if (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) {
-      LICENSE_PLANS.monthly = {
-        ...(LICENSE_PLANS.monthly || {}),
-        label: 'Paket Bulanan',
-        days: 30,
-        prefix: 'BRK30',
-        price: 15000,
-        priceText: 'Rp15.000'
-      };
-      LICENSE_PLANS.yearly = {
-        ...(LICENSE_PLANS.yearly || {}),
-        label: 'Paket Tahunan',
-        days: 365,
-        prefix: 'BRK365',
-        price: 99000,
-        priceText: 'Rp99.000'
-      };
-      LICENSE_PLANS.lifetime = {
-        ...(LICENSE_PLANS.lifetime || {}),
-        label: 'Paket Jual Putus',
-        days: 36500,
-        prefix: 'BRKLIFE',
-        price: 149000,
-        priceText: 'Rp149.000'
-      };
-    }
-  } catch (e) {}
-
-  const syncSellerDropdown = () => {
-    const sel = document.getElementById('sellerPlanSelect');
-    if (!sel) return;
-    sel.innerHTML = `
-      <option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option>
-      <option value="yearly">Paket Tahunan (Rp99.000 · 365 hari)</option>
-      <option value="lifetime">Paket Jual Putus (Rp149.000 · Permanen)</option>
-    `;
-  };
-
-  const hasValidAccess = () => {
-    try {
-      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
-      if (typeof isDesktopAdminDevice === 'function' && isDesktopAdminDevice()) return true;
-      if (typeof getValidBoundLicense === 'function') {
-        const lic = getValidBoundLicense();
-        if (lic && !lic.expired) return true;
-      }
-    } catch (e) {}
-    return false;
-  };
-
-  const getCustomerTotal = async () => {
-    try {
-      if (typeof getAllCards === 'function') {
-        const rows = await getAllCards();
-        if (Array.isArray(rows)) return rows.length;
-      }
-    } catch (e) {}
-    return document.querySelectorAll('.card-item, [data-card-id]').length || 0;
-  };
-
-  document.addEventListener('DOMContentLoaded', () => {
-    syncSellerDropdown();
-    try { if (typeof updateLockUI === 'function') updateLockUI(); } catch (e) {}
-    try { if (typeof updateSubscriptionNotice === 'function') updateSubscriptionNotice(); } catch (e) {}
-  });
-  setTimeout(syncSellerDropdown, 250);
-
-  document.addEventListener('click', async (ev) => {
-    const btn = ev.target.closest('#saveBtn');
-    if (!btn) return;
-    const isEditing = (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') && Boolean(typeof currentCardId !== 'undefined' && currentCardId);
-    if (isEditing || hasValidAccess()) return;
-
-    const total = await getCustomerTotal();
-    if (total >= TARGET_TRIAL_CUSTOMERS) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
-      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
-      if (typeof showToast === 'function') {
-        showToast(`Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data tetap bisa dilihat, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`, 'warn', 6000);
-      }
-      const subBox = document.getElementById('subscriptionBox');
-      if (subBox) {
-        subBox.classList.remove('hidden');
-        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }
-  }, true);
-})();
-
-/* === FIX getLicenseTimeState + HARGA PAKET + BATAS 20 NASABAH === */
-(() => {
-  if (typeof window.getLicenseTimeState !== 'function') {
-    window.getLicenseTimeState = function getLicenseTimeState() {
-      try {
-        if (typeof getValidBoundLicense === 'function') {
-          const bound = getValidBoundLicense();
-          if (bound) {
-            const isExpired = Boolean(bound.expired);
-            const remainingDays = Number(bound.remainingDays ?? (isExpired ? 0 : 30));
-            return {
-              active: !isExpired,
-              expired: isExpired,
-              remainingDays,
-              plan: bound.plan || 'monthly',
-              code: bound.code || ''
-            };
-          }
-        }
-      } catch (e) {}
-      return {
-        active: false,
-        expired: false,
-        remainingDays: 0,
-        plan: '',
-        code: ''
-      };
-    };
-  }
-
-  const TARGET_TRIAL_CUSTOMERS = 20;
-
-  try {
-    if (typeof LICENSE_PLANS === 'object' && LICENSE_PLANS) {
-      LICENSE_PLANS.monthly = {
-        ...(LICENSE_PLANS.monthly || {}),
-        label: 'Paket Bulanan',
-        days: 30,
-        prefix: 'BRK30',
-        price: 15000,
-        priceText: 'Rp15.000'
-      };
-      LICENSE_PLANS.yearly = {
-        ...(LICENSE_PLANS.yearly || {}),
-        label: 'Paket Tahunan',
-        days: 365,
-        prefix: 'BRK365',
-        price: 99000,
-        priceText: 'Rp99.000'
-      };
-      LICENSE_PLANS.lifetime = {
-        ...(LICENSE_PLANS.lifetime || {}),
-        label: 'Paket Jual Putus',
-        days: 36500,
-        prefix: 'BRKLIFE',
-        price: 149000,
-        priceText: 'Rp149.000'
-      };
-    }
-  } catch (e) {}
-
-  const syncSellerDropdown = () => {
-    const sel = document.getElementById('sellerPlanSelect');
-    if (!sel) return;
-    sel.innerHTML = `
-      <option value="monthly">Paket Bulanan (Rp15.000 · 30 hari)</option>
-      <option value="yearly">Paket Tahunan (Rp99.000 · 365 hari)</option>
-      <option value="lifetime">Paket Jual Putus (Rp149.000 · Permanen)</option>
-    `;
-  };
-
-  const getDbCardCount = () => new Promise((resolve) => {
-    try {
-      const req = indexedDB.open('brilink-smart-agent-v044');
-      req.onsuccess = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('cards')) {
-          db.close();
-          resolve(0);
-          return;
-        }
-        const tx = db.transaction('cards', 'readonly');
-        const r = tx.objectStore('cards').count();
-        r.onsuccess = () => {
-          const n = Number(r.result || 0);
-          db.close();
-          resolve(n);
-        };
-        r.onerror = () => {
-          db.close();
-          resolve(0);
-        };
-      };
-      req.onerror = () => resolve(0);
-    } catch (e) {
-      resolve(0);
-    }
-  });
-
-  const hasActivePaidLicense = () => {
-    try {
-      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
-      if (typeof getValidBoundLicense === 'function') {
-        const lic = getValidBoundLicense();
-        if (lic && !lic.expired) return true;
-      }
-    } catch (e) {}
-    return false;
-  };
-
-  document.addEventListener('DOMContentLoaded', () => {
-    syncSellerDropdown();
-    try { if (typeof updateLockUI === 'function') updateLockUI(); } catch (e) {}
-    try { if (typeof updateSubscriptionNotice === 'function') updateSubscriptionNotice(); } catch (e) {}
-  });
-  setTimeout(syncSellerDropdown, 250);
-
-  window.addEventListener('click', async (ev) => {
-    const btn = ev.target && ev.target.closest ? ev.target.closest('#saveBtn') : null;
-    if (!btn) return;
-
-    const isEditing =
-      (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') &&
-      Boolean(typeof currentCardId !== 'undefined' && currentCardId);
-
-    if (isEditing || hasActivePaidLicense()) return;
-
-    const total = await getDbCardCount();
-    if (total >= TARGET_TRIAL_CUSTOMERS) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      ev.stopPropagation();
-
-      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
-      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
-      const msg = `Batas uji coba ${TARGET_TRIAL_CUSTOMERS} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
-
-      if (typeof showToast === 'function') {
-        showToast(msg, 'warn', 6000);
-      } else {
-        alert(msg);
-      }
-
-      const subBox = document.getElementById('subscriptionBox');
-      if (subBox) {
-        subBox.classList.remove('hidden');
-        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }
-  }, true);
-})();
-
-let cachedCardCount = 0;
-
-  const refreshCachedCardCount = () => {
-    try {
-      const req = indexedDB.open('brilink-smart-agent-v044');
-      req.onsuccess = () => {
-        const db = req.result;
-        if (!db.objectStoreNames.contains('cards')) {
-          db.close();
-          return;
-        }
-        const tx = db.transaction('cards', 'readonly');
-        const r = tx.objectStore('cards').count();
-        r.onsuccess = () => {
-          cachedCardCount = Number(r.result || 0);
-          db.close();
-        };
-        r.onerror = () => db.close();
-      };
-    } catch (e) {}
-  };
-
-  refreshCachedCardCount();
-  setInterval(refreshCachedCardCount, 2000);
-
-  const hasActivePaidLicense = () => {
-    try {
-      if (typeof isAdminUnlockedSession === 'function' && isAdminUnlockedSession()) return true;
-      if (typeof getValidBoundLicense === 'function') {
-        const lic = getValidBoundLicense();
-        if (lic && !lic.expired) return true;
-      }
-    } catch (e) {}
-    return false;
-  };
-
-  let lastTrialNoticeAt = 0;
-
-  const blockIfTrialExceeded = (ev) => {
-    const btn = ev.target && ev.target.closest ? ev.target.closest('#saveBtn') : null;
-    if (!btn) return;
-
-    const isEditing =
-      (typeof cardFormMode !== 'undefined' && cardFormMode === 'edit') &&
-      Boolean(typeof currentCardId !== 'undefined' && currentCardId);
-
-    if (isEditing || hasActivePaidLicense()) return;
-
-    const trialLimit = typeof TARGET_TRIAL_CUSTOMERS === 'number' ? TARGET_TRIAL_CUSTOMERS : 20;
-    if (cachedCardCount >= trialLimit) {
-      ev.preventDefault();
-      ev.stopImmediatePropagation();
-      ev.stopPropagation();
-
-      const now = Date.now();
-      if (now - lastTrialNoticeAt < 600) return;
-      lastTrialNoticeAt = now;
-
-      const devId = typeof getOrCreateDeviceId === 'function' ? getOrCreateDeviceId() : '-';
-      const wa = typeof ACTIVATION_WA !== 'undefined' ? ACTIVATION_WA : '085697834766';
-      const msg = `Batas uji coba ${trialLimit} nasabah sudah tercapai. Data lama tetap bisa dilihat/diedit, namun tambah nasabah baru butuh aktivasi (ID HP: ${devId}, WA: ${wa}).`;
-
-      if (typeof showToast === 'function') {
-        showToast(msg, 'warn', 6000);
-      } else {
-        alert(msg);
-      }
-
-      const subBox = document.getElementById('subscriptionBox');
-      if (subBox) {
-        subBox.classList.remove('hidden');
-        subBox.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-      }
-    }
-  };
-
-  window.removeEventListener('pointerdown', blockIfTrialExceeded, true);
-  window.removeEventListener('mousedown', blockIfTrialExceeded, true);
-  window.removeEventListener('click', blockIfTrialExceeded, true);
-
-  window.addEventListener('pointerdown', blockIfTrialExceeded, true);
-  window.addEventListener('mousedown', blockIfTrialExceeded, true);
-  window.addEventListener('click', blockIfTrialExceeded, true);
-
-  (() => {
   if (window.__brilikTrialPopupHooked) return;
   window.__brilikTrialPopupHooked = true;
 
@@ -5547,58 +5032,25 @@ let cachedCardCount = 0;
     ];
   };
 
-  const applyCodeActivation = (rawCode, devId) => {
-    const code = String(rawCode || '').trim();
-    if (!code) {
-      return { ok: false, message: 'Silakan masukkan kode aktivasi terlebih dahulu.' };
+  const applyCodeActivation = async (rawCode, devId) => {
+    const code = String(rawCode || '').trim().toUpperCase();
+    const deviceId = String(devId || '').trim().toUpperCase();
+    if (!code) return { ok: false, message: 'Silakan masukkan kode aktivasi terlebih dahulu.' };
+    if (deviceId !== getOrCreateDeviceId()) return { ok: false, message: 'ID perangkat tidak cocok dengan perangkat ini.' };
+
+    const planKey = code.startsWith('BRKLIFE-') ? 'lifetime' : (code.startsWith('BRK365-') ? 'yearly' : (code.startsWith('BRK30-') ? 'monthly' : ''));
+    if (!planKey || !/^BRK(?:30|365|LIFE)-[A-Z0-9]{4}-[A-Z0-9]{4}$/.test(code)) {
+      return { ok: false, message: 'Format kode aktivasi tidak valid.' };
     }
+    const expected = await computeDeviceActivationCode(deviceId, planKey);
+    if (code !== expected) return { ok: false, message: 'Kode aktivasi salah atau bukan untuk ID perangkat ini.' };
 
-    const candidateFns = [
-      'activateLicense',
-      'activateLicenseKey',
-      'handleActivateLicense',
-      'submitActivationCode',
-      'verifyActivationCode',
-      'applyLicenseCode'
-    ];
-
-    for (const fnName of candidateFns) {
-      if (typeof window[fnName] === 'function') {
-        try {
-          const res = window[fnName](code, devId);
-          if (res !== false) {
-            return { ok: true, message: 'Kode aktivasi berhasil diproses.' };
-          }
-        } catch (err) {
-          console.error(err);
-        }
-      }
-    }
-
-    const existingInput = document.querySelector(
-      '#activationCodeInput, #licenseKeyInput, #kodeAktivasiInput, input[name*="activation" i], input[placeholder*="kode" i]'
-    );
-    const existingBtn = document.querySelector(
-      '#activateBtn, #btnActivate, #verifyLicenseBtn, button[id*="activat" i], button[id*="lisensi" i]'
-    );
-
-    if (existingInput && existingBtn) {
-      existingInput.value = code;
-      existingInput.dispatchEvent(new Event('input', { bubbles: true }));
-      existingInput.dispatchEvent(new Event('change', { bubbles: true }));
-      existingBtn.click();
-      return { ok: true, message: 'Kode aktivasi dikirim ke form lisensi.' };
-    }
-
-    try {
-      localStorage.setItem('brilik_manual_activation', JSON.stringify({
-        code,
-        deviceId: devId,
-        activatedAt: new Date().toISOString()
-      }));
-    } catch (_) {}
-
-    return { ok: true, message: 'Kode aktivasi tersimpan. Silakan muat ulang bila perlu.' };
+    saveBoundLicense(deviceId, planKey, code);
+    isAppUnlocked = true;
+    persistTrialLock(false, '');
+    updateLockUi();
+    updateSubscriptionNotice();
+    return { ok: true, message: `Aktivasi ${getLicensePlanConfig(planKey).label} berhasil.` };
   };
 
   const showTrialPopup = (rawMessage = '') => {
@@ -5715,10 +5167,10 @@ let cachedCardCount = 0;
       }
     });
 
-    wrap.querySelector('#brilikPopupActivateBtn')?.addEventListener('click', () => {
+    wrap.querySelector('#brilikPopupActivateBtn')?.addEventListener('click', async () => {
       const codeInp = wrap.querySelector('#brilikPopupCodeInput');
       const statusEl = wrap.querySelector('#brilikPopupCodeStatus');
-      const result = applyCodeActivation(codeInp ? codeInp.value : '', devId);
+      const result = await applyCodeActivation(codeInp ? codeInp.value : '', devId);
       if (statusEl) {
         statusEl.textContent = result.message;
         statusEl.style.color = result.ok ? '#15803d' : '#dc2626';
@@ -5748,6 +5200,8 @@ let cachedCardCount = 0;
     };
   }
 })();
+
+
 
 (() => {
   if (window.__brilikPostTxChoiceHooked) return;
